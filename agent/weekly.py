@@ -390,10 +390,12 @@ class BigQueryDraftStore:
 
     @staticmethod
     def _draft(r) -> Draft:
-        status = "sent" if r.sent_at else (r.decision or "pending")
-        return Draft(r.draft_id, r.week_start, r.week_end, r.created_at, status, r.draft_md,
-                     items=json.loads(r.items or "[]"), final_md=r.final_md, reviewer=r.reviewer,
-                     reviewed_at=r.reviewed_at, edit_ratio=r.edit_ratio, sent_at=r.sent_at)
+        # Index by name: bigquery.Row has methods (items, keys, values, get) that shadow
+        # attribute access for columns with those names, e.g. r.items is Row.items().
+        status = "sent" if r["sent_at"] else (r["decision"] or "pending")
+        return Draft(r["draft_id"], r["week_start"], r["week_end"], r["created_at"], status, r["draft_md"],
+                     items=json.loads(r["items"] or "[]"), final_md=r["final_md"], reviewer=r["reviewer"],
+                     reviewed_at=r["reviewed_at"], edit_ratio=r["edit_ratio"], sent_at=r["sent_at"])
 
     def save(self, d: Draft) -> None:
         self._insert("drafts", {"draft_id": d.draft_id, "week_start": d.week_start, "week_end": d.week_end,
@@ -436,4 +438,4 @@ class BigQueryDraftStore:
     def edit_stats(self) -> dict:
         r = self._q(f"SELECT COUNT(*) n, AVG(edit_ratio) avg, COUNTIF(edit_ratio = 0) unchanged FROM `{self.t['reviews']}` "
                     "WHERE decision = 'approved'")[0]
-        return {"reviewed": r.n, "mean_edit_ratio": r.avg, "approved_unchanged": r.unchanged}
+        return {"reviewed": r["n"], "mean_edit_ratio": r["avg"], "approved_unchanged": r["unchanged"]}

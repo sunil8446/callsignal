@@ -69,3 +69,17 @@ def test_agent_api_flow(settings, executor, tmp_path):
         listing = c.get("/agent/drafts").json()
         assert listing["drafts"][0]["draft_id"] == rid and listing["edit_stats"]["reviewed"] == 1
         assert c.get("/review").status_code == 200 and "Approve" in c.get("/review").text
+
+
+def test_bigquery_row_with_items_column_maps_to_draft():
+    """bigquery.Row.items is a method; the store must read the `items` column by name."""
+    from google.cloud.bigquery import Row
+
+    from agent.weekly import BigQueryDraftStore
+
+    cols = ["draft_id", "week_start", "week_end", "created_at", "draft_md", "items", "decision", "final_md",
+            "reviewer", "reviewed_at", "edit_ratio", "sent_at"]
+    row = Row(["d1", "2026-10-04", "2026-10-10", "t", "# md", '[{"headline": "x"}]', None, None, None, None, None, None],
+              {c: i for i, c in enumerate(cols)})
+    d = BigQueryDraftStore._draft(row)
+    assert d.items == [{"headline": "x"}] and d.status == "pending"
