@@ -15,7 +15,7 @@ def test_bigquery_log_schema_matches_logrecord():
 
 def test_dockerfile_copies_runtime_packages():
     df = (ROOT / "Dockerfile").read_text()
-    for path in ("app/", "rootcause/", "metrics.yml", "dbt/models/governed/_governed.yml"):
+    for path in ("app/", "rootcause/", "agent/", "metrics.yml", "dbt/models/governed/_governed.yml"):
         assert path in df
 
 
