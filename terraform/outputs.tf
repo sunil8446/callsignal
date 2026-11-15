@@ -5,3 +5,4 @@ output "workload_identity_provider" { value = google_iam_workload_identity_pool_
 output "ci_service_account" { value = google_service_account.ci.email }
 output "app_service_account" { value = google_service_account.app.email }
 output "pipeline_service_account" { value = google_service_account.pipeline.email }
+output "pipeline_job" { value = google_cloud_run_v2_job.pipeline.name }

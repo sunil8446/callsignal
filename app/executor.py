@@ -99,7 +99,7 @@ class BigQueryExecutor:
     """
 
     def __init__(self, project: str, governed_dataset: str = "governed", bytes_cap: int = 200 * 1024**2,
-                 timeout_s: float = 10.0, location: str = "US"):
+                 timeout_s: float = 10.0, location: str = "us-central1"):
         from google.cloud import bigquery
 
         self.bq = bigquery

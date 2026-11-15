@@ -25,13 +25,13 @@ where to look, and what to do, in order.
 
 ## Data is stale
 
-1. Airflow UI → `callsignal_daily` → the failed task.
+1. Cloud Run → Jobs → `callsignal-pipeline` → the failed execution's logs (or Airflow UI → `callsignal_daily` if running on Composer).
    - `wait_for_files.*` timed out: the upstream export did not land. Check `gs://<project>-callsignal-raw/raw/<table>/dt=<ds>/`. Escalate to the export owner; nothing to rerun yet.
    - `load_raw.*` failed: usually a schema change in the export. Compare the CSV header with `COLUMNS` in the DAG.
    - `raw_volume_check` failed: partial file. Re-trigger the export for that date, then clear the DAG run. Loads use `WRITE_TRUNCATE` on the day partition, so reruns are safe.
    - `dbt_build` failed: read the dbt test that failed. Reconciliation failures (`reconcile_*`) mean counts disagree between grains: do not hand-patch tables; find the bad partition and reload it.
 2. While stale, answers still show the true `data_complete_through` date, so users see it. Post in the ops channel if > 1 day.
-3. Backfill a range: `airflow dags backfill callsignal_daily -s <start> -e <end>` (idempotent per partition).
+3. Backfill a range: Actions → `backfill` workflow, or `gcloud run jobs execute callsignal-pipeline --args="--backfill,<start>,<end>" --wait` (idempotent per partition).
 
 ## Costs spiked
 
@@ -61,5 +61,13 @@ gcloud run services update-traffic callsignal-api --region us-central1 --to-revi
 2. `cd terraform && terraform init -backend-config="bucket=<project>-callsignal-tfstate"` then `terraform apply` with `terraform.tfvars` (see `terraform.tfvars.example`).
 3. Add the Gemini key to Secret Manager: `gcloud secrets versions add gemini-api-key --data-file=-`.
 4. GitHub repo → Settings → Variables: `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_BILLING_ACCOUNT`, `WIF_PROVIDER` and `CI_SERVICE_ACCOUNT` (from `terraform output`). Secret: `GEMINI_API_KEY` (for the PR eval gate).
-5. Apply `monitoring/bigquery_views.sql` (replace `PROJECT`) and point Looker Studio at the `logs.v_*` views.
-6. Upload this repo to the Composer DAGs bucket under `callsignal/` and set Airflow Variables `callsignal_project`, `callsignal_raw_bucket`.
+5. Push to `main` (or re-run the `deploy` workflow): it builds both images, deploys the API canary, and points the `callsignal-pipeline` Cloud Run Job at the new pipeline image.
+6. Load the 90 days once: Actions → `backfill` → Run workflow (defaults 2026-08-03 to 2026-10-31). This runs `python -m pipeline.daily --backfill ...` in the job, then `dbt build` on BigQuery.
+7. Apply `monitoring/bigquery_views.sql` (replace `PROJECT`) and point Looker Studio at the `logs.v_*` views.
+8. Optional: `terraform apply -var pipeline_schedule_enabled=true` to run the pipeline daily at 03:00 UTC. It is paused by default because the eval set assumes data through 2026-10-31.
+
+## Cost notes (free trial / free tier)
+
+- Everything is in one region (`us-central1`) so Cloud Storage stays in the always-free tier; Artifact Registry keeps 2 images.
+- Cloud Composer is **not** used in the deployed setup (no free tier). The daily pipeline is a Cloud Run Job + Cloud Scheduler; `airflow/dags/callsignal_daily.py` is the equivalent Composer DAG if a team already runs Composer.
+- Cloud Run (API and job) scales to zero; the budget alert emails at 50/90/100% of $5.

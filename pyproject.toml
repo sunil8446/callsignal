@@ -21,6 +21,8 @@ pipeline = [           # synthetic data generator + dbt
     "pyarrow>=15",
     "dbt-core>=1.12.7",
     "dbt-duckdb>=1.11.1",
+    "dbt-bigquery>=1.11.1",
+    "google-cloud-storage>=2.19.0",
 ]
 dev = [
     "httpx>=0.28.1",

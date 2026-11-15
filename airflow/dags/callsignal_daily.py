@@ -41,7 +41,7 @@ def var(name: str, default: str | None = None) -> str:
 
 PROJECT = var("callsignal_project")
 BUCKET = var("callsignal_raw_bucket")
-LOCATION = var("callsignal_location", "US")
+LOCATION = var("callsignal_location", "us-central1")
 REPO = var("callsignal_repo_dir", "/home/airflow/gcs/dags/callsignal")
 
 

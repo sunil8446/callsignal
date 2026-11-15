@@ -87,7 +87,7 @@ class BigQueryLogStore:
     streaming buffer cannot be UPDATEd); the monitoring views join the two.
     """
 
-    def __init__(self, project: str, dataset: str = "logs", location: str = "US"):
+    def __init__(self, project: str, dataset: str = "logs", location: str = "us-central1"):
         from google.cloud import bigquery
 
         self.client = bigquery.Client(project=project, location=location)

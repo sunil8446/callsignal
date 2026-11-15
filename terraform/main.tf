@@ -3,6 +3,7 @@ locals {
     "bigquery.googleapis.com", "run.googleapis.com", "artifactregistry.googleapis.com",
     "secretmanager.googleapis.com", "iam.googleapis.com", "iamcredentials.googleapis.com",
     "sts.googleapis.com", "billingbudgets.googleapis.com", "storage.googleapis.com",
+    "cloudscheduler.googleapis.com",
   ]
   datasets = {
     raw      = "Raw files loaded from GCS (pipeline writes)"
@@ -195,7 +196,7 @@ resource "google_artifact_registry_repository" "images" {
   cleanup_policies {
     id     = "keep-recent"
     action = "KEEP"
-    most_recent_versions { keep_count = 10 }
+    most_recent_versions { keep_count = 2 } # images are ~0.7 GB; 0.5 GB of storage is free
   }
   depends_on = [google_project_service.apis]
 }
@@ -320,4 +321,97 @@ resource "google_bigquery_table" "eval_runs" {
     { name = "adversarial_handled_correctly", type = "INT64", mode = "NULLABLE" },
     { name = "unsafe_queries_executed", type = "INT64", mode = "NULLABLE" },
   ])
+}
+
+# ---------------------------------------------------------------- daily pipeline (free-tier replacement for Composer)
+# Cloud Run Job runs `python -m pipeline.daily`; Cloud Scheduler triggers it daily (paused by default).
+resource "google_cloud_run_v2_job" "pipeline" {
+  name                = "callsignal-pipeline"
+  location            = var.region
+  deletion_protection = false
+
+  template {
+    task_count = 1
+    template {
+      service_account = google_service_account.pipeline.email
+      timeout         = "1800s"
+      max_retries     = 2
+      containers {
+        image = var.pipeline_image
+        resources {
+          limits = { cpu = "1", memory = "2Gi" }
+        }
+        env {
+          name  = "GCP_PROJECT_ID"
+          value = var.project_id
+        }
+        env {
+          name  = "BQ_LOCATION"
+          value = var.bq_location
+        }
+        env {
+          name  = "CALLSIGNAL_RAW_BUCKET"
+          value = google_storage_bucket.raw.name
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [template[0].template[0].containers[0].image, client, client_version]
+  }
+  depends_on = [google_project_service.apis]
+}
+
+# Scheduler calls the Run Admin API as the pipeline SA, which may run only this job.
+resource "google_cloud_run_v2_job_iam_member" "pipeline_can_run" {
+  name     = google_cloud_run_v2_job.pipeline.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = google_service_account.pipeline.member
+}
+
+resource "google_cloud_scheduler_job" "pipeline_daily" {
+  name        = "callsignal-pipeline-daily"
+  region      = var.region
+  description = "Run the CallSignal daily pipeline (export -> load -> dbt -> checks)"
+  schedule    = "0 3 * * *"
+  time_zone   = "Etc/UTC"
+  paused      = !var.pipeline_schedule_enabled
+
+  retry_config {
+    retry_count          = 2
+    min_backoff_duration = "300s"
+  }
+
+  http_target {
+    http_method = "POST"
+    uri         = "https://run.googleapis.com/v2/projects/${var.project_id}/locations/${var.region}/jobs/${google_cloud_run_v2_job.pipeline.name}:run"
+    oauth_token {
+      service_account_email = google_service_account.pipeline.email
+      scope                 = "https://www.googleapis.com/auth/cloud-platform"
+    }
+  }
+  depends_on = [google_cloud_run_v2_job_iam_member.pipeline_can_run]
+}
+
+# CI updates the job image and runs the backfill.
+resource "google_cloud_run_v2_job_iam_member" "ci_manages_job" {
+  name     = google_cloud_run_v2_job.pipeline.name
+  location = var.region
+  role     = "roles/run.developer"
+  member   = google_service_account.ci.member
+}
+
+resource "google_service_account_iam_member" "ci_act_as_pipeline" {
+  service_account_id = google_service_account.pipeline.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = google_service_account.ci.member
+}
+
+# Pipeline also needs to create raw tables and run dbt on every dataset it owns.
+resource "google_bigquery_dataset_iam_member" "pipeline_ci_dataset" {
+  dataset_id = google_bigquery_dataset.ds["ci"].dataset_id
+  role       = "roles/bigquery.dataEditor"
+  member     = google_service_account.pipeline.member
 }

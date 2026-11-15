@@ -24,6 +24,7 @@ jobs:
       REGION: ${{ vars.GCP_REGION || 'us-central1' }}
       SERVICE: callsignal-api
       IMAGE: ${{ vars.GCP_REGION || 'us-central1' }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/callsignal/api:${{ github.sha }}
+      PIPELINE_IMAGE: ${{ vars.GCP_REGION || 'us-central1' }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/callsignal/pipeline:${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,10 +34,11 @@ jobs:
           service_account: ${{ vars.CI_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@v2
 
-      - name: Build image
+      - name: Build images
         run: |
           gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
           docker build -t "$IMAGE" .
+          docker build -f Dockerfile.pipeline -t "$PIPELINE_IMAGE" .
 
       - name: Scan image (fail on fixable CRITICAL vulnerabilities)
         uses: aquasecurity/trivy-action@0.28.0
@@ -46,8 +48,19 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
-      - name: Push image
-        run: docker push "$IMAGE"
+      - name: Scan pipeline image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.PIPELINE_IMAGE }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Push images and update the pipeline job
+        run: |
+          docker push "$IMAGE"
+          docker push "$PIPELINE_IMAGE"
+          gcloud run jobs update callsignal-pipeline --image "$PIPELINE_IMAGE" --region "$REGION" --quiet
 
       - name: Record current serving revision
         run: |

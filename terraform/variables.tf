@@ -9,8 +9,21 @@ variable "region" {
 }
 
 variable "bq_location" {
-  type    = string
-  default = "US"
+  type        = string
+  default     = "us-central1"
+  description = "BigQuery + raw bucket location. A single US region keeps Cloud Storage inside the always-free tier (the US multi-region is not)."
+}
+
+variable "pipeline_schedule_enabled" {
+  type        = bool
+  default     = false
+  description = "Run the daily pipeline on a schedule. Off by default: the eval set assumes data through 2026-10-31, so backfill once and enable only if you want new synthetic days."
+}
+
+variable "pipeline_image" {
+  type        = string
+  description = "Initial pipeline image; CI updates the job afterwards."
+  default     = "us-docker.pkg.dev/cloudrun/container/job"
 }
 
 variable "billing_account_id" {

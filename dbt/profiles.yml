@@ -11,7 +11,7 @@ callsignal:
       method: oauth
       project: "{{ env_var('GCP_PROJECT_ID', 'unset') }}"
       dataset: "{{ env_var('DBT_BQ_DATASET', 'marts') }}"
-      location: "{{ env_var('BQ_LOCATION', 'US') }}"
+      location: "{{ env_var('BQ_LOCATION', 'us-central1') }}"
       threads: 4
       job_execution_timeout_seconds: 300
       maximum_bytes_billed: 1000000000

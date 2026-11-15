@@ -32,7 +32,7 @@ Synthetic data generator (Python)
         ▼
 Cloud Storage (raw)  ──►  BigQuery raw  ──►  dbt: staging → marts → governed metric views
         ▲                                         │  (tests, docs, lineage)
-   Airflow DAGs (Composer-compatible)             ▼
+   Cloud Run Job + Scheduler (Airflow DAG also)             ▼
                                          Metric catalog (YAML: definitions, grain, dimensions)
                                                   │
 User ──► FastAPI on Cloud Run ──► LLM generates SQL ──► Guardrail layer ──► BigQuery (read-only SA)
@@ -54,7 +54,7 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Anomaly verification script | ✅ |
 | Golden + adversarial sets | ✅ 60 golden questions (19 easy / 26 medium / 15 hard) with reference SQL; 15 adversarial |
 | dbt project (DuckDB locally) | ✅ staging → marts → 5 governed views; 39 data tests incl. reconciliation |
-| Airflow DAG | ✅ loads in Airflow 2.10.5 (no import errors, 13 tasks, templates render); sensors, idempotent partition loads, volume + freshness checks. Not yet run on Composer |
+| Daily pipeline | 🟡 Cloud Run Job + Cloud Scheduler (`pipeline/daily.py`, free tier) written, not yet run on GCP. Composer-compatible Airflow DAG also provided: ✅ loads in Airflow 2.10.5 (no import errors, 13 tasks, templates render); sensors, idempotent partition loads, volume + freshness checks. Not yet run on Composer |
 | Monitoring + runbook | ✅ BigQuery views for Looker Studio (latency, rejections, cost, feedback, PSI drift, eval accuracy) + local report; [runbook.md](runbook.md) |
 | FastAPI + guardrails | ✅ `/ask`, `/feedback`, `/health`, `/metrics`; 6-layer SQL guardrail; 34-case injection corpus; request logging. Gemini path not yet run against the live API |
 | Eval harness + gate | ✅ result-set scorer, quota-aware runner, held-out set, regression gate with a measured baseline |
@@ -63,7 +63,7 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Docker image | ✅ builds locally (729 MB); runtime deps only |
 | BigQuery executor + log store | 🟡 written (dry-run byte cap, `maximum_bytes_billed`, sqlglot DuckDB→BigQuery transpile); **not yet run against GCP**; known dialect gap documented |
 | Weekly summary agent (Phase 6) | ✅ scan → explain → draft → **human approval** → send; edit ratio tracked; 4 of 4 planted anomalies surfaced with their true driver |
-| Terraform | 🟡 `terraform validate` passes; **not yet applied**: datasets, authorized views, 3 least-privilege SAs, WIF, Artifact Registry, Secret Manager, Cloud Run, $5 budget |
+| Terraform | 🟡 `terraform validate` passes; **not yet applied**: single-region (`us-central1`, free tier) datasets and bucket, authorized views, 3 least-privilege SAs, WIF, Artifact Registry (keeps 2 images), Secret Manager, Cloud Run API + pipeline job + Scheduler, $5 budget |
 | GitHub Actions | 🟡 CI (lint, data, dbt, tests, offline evals, terraform validate) + PR eval gate + canary deploy; actionlint clean; smoke script verified locally. GCP jobs skip until repo variables are set |
 
 ## Quick start (local)

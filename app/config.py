@@ -21,7 +21,7 @@ class Settings:
     today_override: str | None = field(default_factory=lambda: os.getenv("CALLSIGNAL_TODAY"))
     warehouse_kind: str = field(default_factory=lambda: os.getenv("CALLSIGNAL_WAREHOUSE_KIND", "duckdb"))  # duckdb | bigquery
     gcp_project: str | None = field(default_factory=lambda: os.getenv("GCP_PROJECT_ID"))
-    bq_location: str = field(default_factory=lambda: os.getenv("BQ_LOCATION", "US"))
+    bq_location: str = field(default_factory=lambda: os.getenv("BQ_LOCATION", "us-central1"))
     logs_dataset: str = field(default_factory=lambda: os.getenv("CALLSIGNAL_LOGS_DATASET", "logs"))
     bytes_cap: int = int(os.getenv("CALLSIGNAL_BYTES_CAP", str(200 * 1024**2)))
     max_rows: int = int(os.getenv("CALLSIGNAL_MAX_ROWS", "1000"))
