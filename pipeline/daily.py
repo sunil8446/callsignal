@@ -51,6 +51,20 @@ class Pipeline:
     def _schema(self, table: str):
         return [self.bq_mod.SchemaField(c, "STRING") for c in COLUMNS[table]]
 
+    def load_late_tail(self, d: date) -> int:
+        """Load only the late arrivals for d-1 into partition d (after a backfill ending on d-1)."""
+        from generator.generate import run_daily
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            counts = run_daily(d, out, seed=42, late_only=True)
+            blob = f"raw/interactions/dt={d.isoformat()}/interactions.csv"
+            self.gcs.blob(blob).upload_from_filename(str(out / "interactions" / f"dt={d.isoformat()}" / "interactions.csv"))
+            self._load(f"gs://{self.gcs.name}/{blob}", f"{self.project}.raw.interactions${d:%Y%m%d}", "interactions",
+                       partitioned=True)
+        log(f"{d} loaded late tail {counts}")
+        return counts["interactions"]
+
     def export_and_load(self, d: date) -> int:
         from generator.generate import run_daily
 
@@ -104,11 +118,20 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--date", type=date.fromisoformat, default=None)
     p.add_argument("--backfill", nargs=2, type=date.fromisoformat, metavar=("START", "END"))
     p.add_argument("--skip-dbt", action="store_true")
+    p.add_argument("--late-tail", type=date.fromisoformat, default=None,
+                   help="only load the late arrivals for this day (into the next day's partition), then dbt")
     a = p.parse_args(argv)
     project = os.environ.get("GCP_PROJECT_ID") or sys.exit("GCP_PROJECT_ID is required")
     bucket = os.environ.get("CALLSIGNAL_RAW_BUCKET") or f"{project}-callsignal-raw"
     pipe = Pipeline(project, bucket, os.environ.get("BQ_LOCATION", "us-central1"))
 
+    if a.late_tail:
+        pipe.load_late_tail(a.late_tail + timedelta(days=1))
+        if not a.skip_dbt:
+            pipe.dbt_build()
+            pipe.freshness_check(a.late_tail)
+        log("pipeline finished")
+        return
     if a.backfill:
         start, end = a.backfill
         days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
@@ -117,6 +140,10 @@ def main(argv: list[str] | None = None) -> None:
     for d in days:
         pipe.export_and_load(d)
         pipe.volume_check(d)
+    if a.backfill:
+        # The last day's late arrivals land in the next day's file; load them too so the
+        # final day is complete (same as the local generator's trailing file).
+        pipe.load_late_tail(days[-1] + timedelta(days=1))
     if not a.skip_dbt:
         pipe.dbt_build()
         pipe.freshness_check(days[-1])

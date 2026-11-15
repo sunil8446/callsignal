@@ -84,7 +84,9 @@ def run(provider, sets: list[str], limit: int | None = None, settings: Settings 
     settings = settings or Settings()
     tmp = Path(tempfile.mkdtemp()) / "eval_logs.duckdb"
     settings = replace(settings, log_db_path=tmp, rate_limit_per_minute=10_000)
-    executor = executor or DuckDBExecutor(settings.warehouse_path, settings.query_timeout_s)
+    if executor is None:
+        from app.service import make_executor
+        executor = make_executor(settings)
     assistant = Assistant(settings, provider, executor=executor, logs=LogStore(tmp))
     allowed = assistant.catalog.allowed_views
     results: list[dict] = []
@@ -232,9 +234,14 @@ def main() -> None:
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--pause", type=float, default=0.0, help="seconds between requests (free-tier rate limits)")
     p.add_argument("--out", type=Path, default=REPORTS)
+    p.add_argument("--warehouse", choices=["duckdb", "bigquery"], default=None,
+                   help="run reference and generated SQL on this warehouse (default: CALLSIGNAL_WAREHOUSE_KIND)")
     args = p.parse_args()
 
-    s = run(make_provider(args.provider, args.model), args.sets.split(","), args.limit, pause_s=args.pause)
+    settings = Settings() if args.warehouse is None else replace(Settings(), warehouse_kind=args.warehouse)
+    s = run(make_provider(args.provider, args.model), args.sets.split(","), args.limit, settings=settings,
+            pause_s=args.pause)
+    s["warehouse"] = settings.warehouse_kind
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / f"{s['run_id']}.json").write_text(json.dumps(s, indent=2, default=str) + "\n")
     (args.out / f"{s['run_id']}.md").write_text(to_markdown(s))

@@ -92,10 +92,9 @@ class BigQueryExecutor:
     cap holds even if the estimate were wrong. Runs as a service account that can read
     only the governed dataset (see terraform/).
 
-    Status: written against the google-cloud-bigquery API but NOT yet run against a real
-    project. Known dialect gap: DuckDB dayofweek() is Sunday=0, BigQuery DAYOFWEEK is
-    Sunday=1, so week-start arithmetic differs; the golden eval must also be run on
-    BigQuery before its numbers are reported for the cloud deployment.
+    Status: running on Cloud Run against BigQuery. DuckDB dayofweek() is Sunday=0 while BigQuery DAYOFWEEK is Sunday=1; the
+    transpile subtracts 1 so week arithmetic keeps DuckDB semantics (verified by running
+    every golden/held-out reference query on both warehouses).
     """
 
     def __init__(self, project: str, governed_dataset: str = "governed", bytes_cap: int = 200 * 1024**2,
@@ -112,6 +111,9 @@ class BigQueryExecutor:
         import sqlglot.expressions as exp
 
         tree = sqlglot.parse_one(sql, read="duckdb")
+        # DuckDB dayofweek(): Sunday=0. BigQuery DAYOFWEEK: Sunday=1. Keep DuckDB semantics.
+        for node in list(tree.find_all(exp.DayOfWeek)):
+            node.replace(exp.paren(exp.Sub(this=node.copy(), expression=exp.Literal.number(1))))
         for t in tree.find_all(exp.Table):
             if t.db == "governed":
                 t.set("db", exp.to_identifier(self.dataset))

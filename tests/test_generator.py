@@ -63,3 +63,15 @@ def test_daily_mode_matches_backfill(tmp_path):
     a = pd.read_csv(tmp_path / "backfill" / p).sort_values(["segment_id", "ingested_at"], ignore_index=True)
     b = pd.read_csv(tmp_path / "daily" / p).sort_values(["segment_id", "ingested_at"], ignore_index=True)
     pd.testing.assert_frame_equal(a, b)
+
+
+def test_late_tail_matches_backfill_final_file(tmp_path):
+    """The trailing late-arrivals file from the daily path equals the full run's final file."""
+    from generator.generate import run, run_daily
+
+    run(date(2026, 8, 3), 2, tmp_path / "backfill", SEED)
+    run_daily(date(2026, 8, 5), tmp_path / "daily", SEED, late_only=True)
+    p = "interactions/dt=2026-08-05/interactions.csv"
+    a = pd.read_csv(tmp_path / "backfill" / p).sort_values("segment_id", ignore_index=True)
+    b = pd.read_csv(tmp_path / "daily" / p).sort_values("segment_id", ignore_index=True)
+    pd.testing.assert_frame_equal(a, b)

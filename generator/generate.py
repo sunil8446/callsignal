@@ -503,13 +503,19 @@ def run(start: date, days: int, out: Path, seed: int) -> None:
     write_manifest()
 
 
-def run_daily(d: date, out: Path, seed: int, history_start: date = EPOCH) -> dict[str, int]:
+def run_daily(d: date, out: Path, seed: int, history_start: date = EPOCH, late_only: bool = False) -> dict[str, int]:
     """Write exactly what the upstream export would deliver for day `d`: d's on-time
     segments plus the previous day's late arrivals. Deterministic, so re-running a
-    day (Airflow retry or backfill) produces identical files."""
+    day (Airflow retry or backfill) produces identical files.
+
+    late_only: write just the previous day's late arrivals into d's interactions file
+    (the tail after a backfill that ends on d-1, matching `run`'s final file)."""
     agents = build_agents(seed)
-    day = generate_day(agents, d, seed)
     carry = generate_day(agents, d - timedelta(days=1), seed).interactions_late if d > history_start else pd.DataFrame()
+    if late_only:
+        write_partition(carry, out, "interactions", d)
+        return {"interactions": len(carry)}
+    day = generate_day(agents, d, seed)
     interactions = pd.concat([day.interactions_on_time, carry], ignore_index=True)
     (out / "agents").mkdir(parents=True, exist_ok=True)
     agents.df.to_csv(out / "agents" / "agents.csv", index=False)
