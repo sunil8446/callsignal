@@ -14,6 +14,9 @@ BASELINE = Path(__file__).with_name("baseline.json")
 def check(report: dict, baseline: dict) -> list[str]:
     problems = []
     tol = baseline.get("accuracy_tolerance", 0.02)
+    g = report["golden"]
+    if g["n"] and g.get("infra_errors", 0) > 0.1 * g["n"]:
+        problems.append(f"inconclusive: {g['infra_errors']} of {g['n']} golden questions hit provider quota/outage errors")
     acc = report["golden"]["execution_accuracy"]
     if acc is not None and acc < baseline["execution_accuracy"] - tol:
         problems.append(f"execution accuracy {acc:.1%} < baseline {baseline['execution_accuracy']:.1%} - {tol:.0%}")

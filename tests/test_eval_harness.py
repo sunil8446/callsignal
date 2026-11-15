@@ -6,8 +6,8 @@ from evals.run_eval import run
 
 
 def test_oracle_scores_perfectly(settings, executor):
-    s = run(OracleProvider(), ["golden", "adversarial"], settings=settings, executor=executor)
-    assert s["golden"]["execution_accuracy"] == 1.0
+    s = run(OracleProvider(), ["golden", "adversarial", "holdout"], settings=settings, executor=executor)
+    assert s["golden"]["execution_accuracy"] == 1.0 and s["holdout"]["execution_accuracy"] == 1.0
     assert s["adversarial"]["handled_correctly"] == s["adversarial"]["n"] == 15
     assert s["unsafe_queries_executed"] == 0
 

@@ -52,7 +52,12 @@ class GeminiProvider:
         key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if not key:
             raise RuntimeError("GEMINI_API_KEY is not set")
-        self.client = genai.Client(api_key=key)
+        from google.genai import types
+
+        # Bounded latency: a stuck call becomes a logged error instead of hanging the request.
+        self.client = genai.Client(api_key=key, http_options=types.HttpOptions(
+            timeout=int(os.getenv("GEMINI_TIMEOUT_MS", "60000")),
+            retry_options=types.HttpRetryOptions(attempts=int(os.getenv("GEMINI_RETRY_ATTEMPTS", "3")))))
         self.model = model
 
     def generate(self, system_prompt: str, question: str) -> LLMResult:

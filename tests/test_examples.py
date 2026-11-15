@@ -27,3 +27,13 @@ def test_executor_is_read_only_even_without_guardrails(executor):
                 "SELECT * FROM read_csv('data/raw/agents/agents.csv')", "SET enable_external_access = true"):
         with pytest.raises(duckdb.Error):
             executor.run(sql)
+
+
+def test_resolved_dates():
+    from datetime import date
+
+    from app.prompt import resolved_dates
+    sun, sat = resolved_dates(date(2026, 11, 1)), resolved_dates(date(2026, 11, 7))
+    assert (sun["last_week_start"], sun["last_week_end"], sun["yesterday"]) == ("2026-10-25", "2026-10-31", "2026-10-31")
+    assert (sat["last_week_start"], sat["last_week_end"]) == ("2026-10-25", "2026-10-31")
+    assert (sun["last_month_start"], sun["last_month_end"], sun["last30_start"]) == ("2026-10-01", "2026-10-31", "2026-10-02")

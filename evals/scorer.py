@@ -4,7 +4,14 @@ A prediction is correct when, for every EXPECTED column, there is a distinct
 PREDICTED column holding the same values, row for row (column names and column
 order are ignored; extra predicted columns are allowed). Rows are compared as a
 multiset unless the question is `ordered`. Numbers match within a relative
-tolerance; dates/timestamps compare by ISO string.
+tolerance; dates/timestamps compare by ISO string (a midnight timestamp equals its date).
+
+Two shape equivalences are accepted, both decided by rule rather than per question
+(added after inspecting v1 outputs; every saved run is re-scored with them):
+  * long vs wide: a 1-row expected answer with k values may come back as k rows
+    with those values in one column, in order ("Compare X in Sept and Oct");
+  * identifier-only: a 1-row expected answer whose first column identifies the
+    answer ("Which queue ...?") may come back as that identifier alone.
 """
 
 from __future__ import annotations
@@ -27,7 +34,7 @@ def _norm(v):
         f = float(v)
         return round(f, 9) if math.isfinite(f) else None
     if isinstance(v, datetime):
-        return v.isoformat(sep=" ")
+        return v.date().isoformat() if v.time() == datetime.min.time() else v.isoformat(sep=" ")
     if isinstance(v, date):
         return v.isoformat()
     s = str(v)
@@ -73,6 +80,8 @@ def _rows_match(exp_rows: list[tuple], pred_rows: list[tuple], ordered: bool) ->
 
 
 def results_match(expected: list[list], predicted: list[list], ordered: bool = False) -> bool:
+    if expected and predicted and len(expected) == 1 and _shape_equivalent(expected[0], predicted):
+        return True
     if len(expected) != len(predicted):
         return False
     if not expected:
@@ -95,4 +104,18 @@ def results_match(expected: list[list], predicted: list[list], ordered: bool = F
         pred_rows = [tuple(r[j] for j in assign) for r in pred]
         if _rows_match(exp_rows, pred_rows, ordered):
             return True
+    return False
+
+
+def _shape_equivalent(exp_row: list, predicted: list[list]) -> bool:
+    exp_row = [_norm(v) for v in exp_row]
+    pred = [[_norm(v) for v in r] for r in predicted]
+    # identifier-only: one row, one column, equal to the expected first column
+    if len(pred) == 1 and len(pred[0]) == 1 and len(exp_row) > 1 and isinstance(exp_row[0], str):
+        return _eq(exp_row[0], pred[0][0])
+    # long vs wide: k expected values == one predicted column over k rows, in order
+    if len(exp_row) > 1 and len(pred) == len(exp_row) and all(isinstance(v, float) for v in exp_row):
+        for j in range(len(pred[0])):
+            if all(_eq(exp_row[i], pred[i][j]) for i in range(len(pred))):
+                return True
     return False

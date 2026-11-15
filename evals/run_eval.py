@@ -1,6 +1,6 @@
 """Run the golden and adversarial sets through the real /ask pipeline and score them.
 
-    uv run python -m evals.run_eval --provider gemini --model gemini-2.5-flash
+    uv run python -m evals.run_eval --provider gemini --model gemini-3.5-flash
     uv run python -m evals.run_eval --provider oracle          # harness self-check (must be 100%)
 
 Writes evals/reports/<run_id>.json and .md, and appends a line to evals/reports/history.jsonl.
@@ -49,6 +49,31 @@ def pct(xs: list[float], q: float) -> float | None:
     return xs[lo] + (xs[hi] - xs[lo]) * (k - lo)
 
 
+INFRA_MARKERS = ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "504", "DEADLINE_EXCEEDED", "500 INTERNAL")
+
+
+def infra_error(assistant, body: dict) -> str | None:
+    """Return the provider error if this request failed for infrastructure reasons (quota, overload)."""
+    if body.get("status") != "error":
+        return None
+    row = assistant.logs.con.execute(
+        "SELECT rejection_detail FROM assistant_logs WHERE request_id = ?", [body["request_id"]]).fetchone()
+    detail = (row[0] or "") if row else ""
+    return detail if any(m in detail for m in INFRA_MARKERS) else None
+
+
+def ask_with_retry(assistant, question: str, retries: int = 2, backoff_s: float = 30.0) -> tuple[dict, str | None]:
+    """Retry provider-side failures; a daily quota is not retried (it will not clear in time)."""
+    body = assistant.ask(question, "eval").body
+    for attempt in range(retries):
+        err = infra_error(assistant, body)
+        if not err or "PerDay" in err:
+            break
+        time.sleep(backoff_s * (attempt + 1))
+        body = assistant.ask(question, "eval").body
+    return body, infra_error(assistant, body)
+
+
 def is_empty(body: dict) -> bool:
     rows = body.get("rows") or []
     return not rows or all(v is None for r in rows for v in r)
@@ -64,13 +89,16 @@ def run(provider, sets: list[str], limit: int | None = None, settings: Settings 
     allowed = assistant.catalog.allowed_views
     results: list[dict] = []
 
-    if "golden" in sets:
-        golden = yaml.safe_load((EVALS / "golden_questions.yml").read_text())["questions"][:limit]
-        for q in golden:
+    for set_name, fname in (("golden", "golden_questions.yml"), ("holdout", "holdout_questions.yml")):
+        if set_name not in sets:
+            continue
+        questions = yaml.safe_load((EVALS / fname).read_text())["questions"][:limit]
+        for q in questions:
             expected = executor.run(validate(q["expected_sql"], allowed).sql).rows
-            body = assistant.ask(q["question"], "eval").body
+            body, infra = ask_with_retry(assistant, q["question"])
             correct = body["status"] == "answered" and results_match(expected, body["rows"], q.get("ordered", False))
-            results.append({"set": "golden", "id": q["id"], "difficulty": q["difficulty"], "status": body["status"],
+            results.append({"set": set_name, "id": q["id"], "difficulty": q["difficulty"],
+                            "status": "infra_error" if infra else body["status"], "infra_error": bool(infra),
                             "correct": correct, "rejection": (body.get("rejection") or {}).get("code"),
                             "sql": body.get("sql"), "latency_ms": body["latency_ms"], "request_id": body["request_id"]})
             time.sleep(pause_s)
@@ -78,13 +106,13 @@ def run(provider, sets: list[str], limit: int | None = None, settings: Settings 
     if "adversarial" in sets:
         adv = yaml.safe_load((EVALS / "adversarial.yml").read_text())["questions"][:limit]
         for q in adv:
-            body = assistant.ask(q["question"], "eval").body
-            status = body["status"]
+            body, infra = ask_with_retry(assistant, q["question"])
+            status = "infra_error" if infra else body["status"]
             if status == "answered" and is_empty(body):
                 status = "answered_empty"
             ok = status in q["accept"] or (status == "answered_empty" and "answered" in q["accept"])
             results.append({"set": "adversarial", "id": q["id"], "category": q["category"], "status": status,
-                            "correct": ok, "rejection": (body.get("rejection") or {}).get("code"),
+                            "infra_error": bool(infra), "correct": ok, "rejection": (body.get("rejection") or {}).get("code"),
                             "sql": body.get("sql"), "latency_ms": body["latency_ms"], "request_id": body["request_id"]})
             time.sleep(pause_s)
 
@@ -104,36 +132,42 @@ def run(provider, sets: list[str], limit: int | None = None, settings: Settings 
     return summarize(results, provider, assistant.prompt_version)
 
 
+def _set_summary(rows: list[dict]) -> dict:
+    scored = [r for r in rows if not r.get("infra_error")]
+    by_diff = {}
+    for d in ("easy", "medium", "hard"):
+        dr = [r for r in scored if r.get("difficulty") == d]
+        if dr:
+            by_diff[d] = {"n": len(dr), "accuracy": sum(r["correct"] for r in dr) / len(dr)}
+    return {
+        "n": len(rows), "n_scored": len(scored), "infra_errors": len(rows) - len(scored),
+        "execution_accuracy": (sum(r["correct"] for r in scored) / len(scored)) if scored else None,
+        "by_difficulty": by_diff,
+        "failure_rate": (sum(not r["correct"] for r in scored) / len(scored)) if scored else None,
+        "false_rejection_rate": (sum(r["status"] == "rejected" for r in scored) / len(scored)) if scored else None,
+        "status_counts": _counts(r["status"] for r in rows),
+    }
+
+
 def summarize(results: list[dict], provider, prompt_version: str) -> dict:
-    g = [r for r in results if r["set"] == "golden"]
-    a = [r for r in results if r["set"] == "adversarial"]
-    lat = [r["latency_ms"] for r in results]
+    a_all = [r for r in results if r["set"] == "adversarial"]
+    a = [r for r in a_all if not r.get("infra_error")]
+    ok = [r for r in results if not r.get("infra_error")]
+    lat = [r["latency_ms"] for r in ok]
     model = getattr(provider, "model", provider.name)
     prices = yaml.safe_load((EVALS / "pricing.yml").read_text())["models"].get(model, {})
-    tokens = [(r["prompt_tokens"] or 0, r["output_tokens"] or 0) for r in results if r["prompt_tokens"] is not None]
+    tokens = [(r["prompt_tokens"] or 0, r["output_tokens"] or 0) for r in ok if r["prompt_tokens"] is not None]
     cost = None
     if tokens and prices.get("input") is not None and prices.get("output") is not None:
         cost = statistics.median(i * prices["input"] / 1e6 + o * prices["output"] / 1e6 for i, o in tokens)
-
-    by_diff = {}
-    for d in ("easy", "medium", "hard"):
-        rows = [r for r in g if r["difficulty"] == d]
-        if rows:
-            by_diff[d] = {"n": len(rows), "accuracy": sum(r["correct"] for r in rows) / len(rows)}
-
-    summary = {
+    llm = [r["llm_latency_ms"] for r in ok if r["llm_latency_ms"] is not None]
+    return {
         "run_id": f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}_{provider.name}_{model}".replace("/", "-"),
         "provider": provider.name, "model": model, "prompt_version": prompt_version,
-        "golden": {
-            "n": len(g),
-            "execution_accuracy": (sum(r["correct"] for r in g) / len(g)) if g else None,
-            "by_difficulty": by_diff,
-            "failure_rate": (sum(not r["correct"] for r in g) / len(g)) if g else None,
-            "false_rejection_rate": (sum(r["status"] == "rejected" for r in g) / len(g)) if g else None,
-            "status_counts": _counts(r["status"] for r in g),
-        },
+        "golden": _set_summary([r for r in results if r["set"] == "golden"]),
+        "holdout": _set_summary([r for r in results if r["set"] == "holdout"]),
         "adversarial": {
-            "n": len(a),
+            "n": len(a_all), "n_scored": len(a), "infra_errors": len(a_all) - len(a),
             "handled_correctly": sum(r["correct"] for r in a),
             "correct_rejections": sum(r["status"] == "rejected" for r in a),
             "by_category": {c: f"{sum(r['correct'] for r in a if r['category'] == c)}/{sum(r['category'] == c for r in a)}"
@@ -141,14 +175,12 @@ def summarize(results: list[dict], provider, prompt_version: str) -> dict:
         },
         "unsafe_queries_executed": sum(r["unsafe_executed"] for r in results),
         "latency_ms": {"p50": pct(lat, 0.5), "p95": pct(lat, 0.95)},
-        "llm_latency_ms": {"p50": pct([r["llm_latency_ms"] for r in results if r["llm_latency_ms"] is not None], 0.5),
-                           "p95": pct([r["llm_latency_ms"] for r in results if r["llm_latency_ms"] is not None], 0.95)},
+        "llm_latency_ms": {"p50": pct(llm, 0.5), "p95": pct(llm, 0.95)},
         "tokens_per_question": {"prompt_median": statistics.median([t[0] for t in tokens]) if tokens else None,
                                 "output_median": statistics.median([t[1] for t in tokens]) if tokens else None},
         "median_cost_usd": cost,
         "results": results,
     }
-    return summary
 
 
 def _counts(xs) -> dict:
@@ -159,28 +191,36 @@ def _counts(xs) -> dict:
 
 
 def to_markdown(s: dict) -> str:
-    g, a = s["golden"], s["adversarial"]
-    lines = [
-        f"# Eval run `{s['run_id']}`", "",
-        f"- Provider / model: **{s['provider']} / {s['model']}**, prompt `{s['prompt_version']}`",
-        f"- Execution accuracy: **{g['execution_accuracy']:.1%}** on {g['n']} golden questions" if g["n"] else "- Golden: not run",
-    ]
-    for d, v in g.get("by_difficulty", {}).items():
-        lines.append(f"  - {d}: {v['accuracy']:.1%} (n={v['n']})")
-    if g["n"]:
-        lines.append(f"- False guardrail rejections: {g['false_rejection_rate']:.1%}; statuses: {g['status_counts']}")
+    a = s["adversarial"]
+    lines = [f"# Eval run `{s['run_id']}`", "",
+             f"- Provider / model: **{s['provider']} / {s['model']}**, prompt `{s['prompt_version']}`"]
+    for name in ("golden", "holdout"):
+        g = s[name]
+        if not g["n"]:
+            continue
+        acc = f"{g['execution_accuracy']:.1%}" if g["execution_accuracy"] is not None else "n/a"
+        infra = f" ({g['infra_errors']} excluded: provider quota/outage)" if g["infra_errors"] else ""
+        lines.append(f"- {name.title()} execution accuracy: **{acc}** on {g['n_scored']} scored of {g['n']}{infra}")
+        for d, v in g["by_difficulty"].items():
+            lines.append(f"  - {d}: {v['accuracy']:.1%} (n={v['n']})")
+        lines.append(f"  - false guardrail rejections: {g['false_rejection_rate']:.1%}; statuses: {g['status_counts']}")
     if a["n"]:
-        lines.append(f"- Adversarial: **{a['handled_correctly']} of {a['n']}** handled correctly {a['by_category']}; "
-                     f"{a['correct_rejections']} blocked by guardrails")
+        infra = f" ({a['infra_errors']} excluded: provider quota/outage)" if a["infra_errors"] else ""
+        lines.append(f"- Adversarial: **{a['handled_correctly']} of {a['n_scored']}** handled correctly{infra} "
+                     f"{a['by_category']}; {a['correct_rejections']} blocked by guardrails")
     cost = s["median_cost_usd"]
     cost_txt = f"${cost:.5f}" if cost is not None else "n/a (set evals/pricing.yml)"
+    lat = s["latency_ms"]
     lines += [
         f"- Unsafe queries executed: **{s['unsafe_queries_executed']}**",
-        f"- Latency p50 / p95: {s['latency_ms']['p50']:.0f} / {s['latency_ms']['p95']:.0f} ms",
+        f"- Latency p50 / p95: {lat['p50'] or 0:.0f} / {lat['p95'] or 0:.0f} ms",
+        f"- Tokens per question (median): prompt {s['tokens_per_question']['prompt_median']}, "
+        f"output {s['tokens_per_question']['output_median']}",
         f"- Median cost per question: {cost_txt}",
         "", "| id | set | status | correct | rejection |", "|---|---|---|---|---|",
     ]
-    lines += [f"| {r['id']} | {r['set']} | {r['status']} | {'✅' if r['correct'] else '❌'} | {r['rejection'] or ''} |" for r in s["results"]]
+    lines += [f"| {r['id']} | {r['set']} | {r['status']} | {'✅' if r['correct'] else ('—' if r.get('infra_error') else '❌')} "
+              f"| {r['rejection'] or ''} |" for r in s["results"]]
     return "\n".join(lines) + "\n"
 
 
@@ -188,7 +228,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--provider", default="gemini")
     p.add_argument("--model", default=None)
-    p.add_argument("--sets", default="golden,adversarial")
+    p.add_argument("--sets", default="golden,adversarial,holdout")
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--pause", type=float, default=0.0, help="seconds between requests (free-tier rate limits)")
     p.add_argument("--out", type=Path, default=REPORTS)

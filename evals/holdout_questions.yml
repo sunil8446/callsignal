@@ -1,0 +1,109 @@
+# Held-out set: written BEFORE prompt v2, after the v1 golden-set run, and never used to
+# change the prompt or examples. Same conventions and scoring as golden_questions.yml
+# (today = 2026-11-01; weeks Sunday-Saturday; "last week" = 2026-10-25..31).
+questions:
+  - id: h01
+    difficulty: easy
+    question: What was Claims service level yesterday?
+    expected_sql: |
+      SELECT service_level FROM governed.gov_queue_daily WHERE queue = 'Claims' AND date = DATE '2026-10-31'
+
+  - id: h02
+    difficulty: easy
+    question: How many calls did Technical Support handle last week?
+    expected_sql: |
+      SELECT SUM(handled_contacts) AS handled_contacts FROM governed.gov_queue_daily
+      WHERE queue = 'Technical Support' AND date BETWEEN DATE '2026-10-25' AND DATE '2026-10-31'
+
+  - id: h03
+    difficulty: easy
+    question: What was the average handle time for Benefits on September 9?
+    expected_sql: |
+      SELECT aht_seconds FROM governed.gov_queue_daily WHERE queue = 'Benefits' AND date = DATE '2026-09-09'
+
+  - id: h04
+    difficulty: medium
+    question: Which site had the highest AHT last month?
+    ordered: true
+    expected_sql: |
+      SELECT site, SUM(total_handle_seconds) / SUM(handled_contacts) AS aht_seconds
+      FROM governed.gov_contacts_interval
+      WHERE date BETWEEN DATE '2026-10-01' AND DATE '2026-10-31' AND site <> '(unanswered)'
+      GROUP BY site ORDER BY aht_seconds DESC LIMIT 1
+
+  - id: h05
+    difficulty: medium
+    question: Show the abandonment rate by queue for the last 7 days.
+    expected_sql: |
+      SELECT queue, SUM(abandoned_contacts) / SUM(offered_contacts) AS abandonment_rate
+      FROM governed.gov_queue_daily WHERE date BETWEEN DATE '2026-10-25' AND DATE '2026-10-31'
+      GROUP BY queue
+
+  - id: h06
+    difficulty: medium
+    question: What was the forecast bias for Pharmacy in September?
+    expected_sql: |
+      SELECT (SUM(forecast_offered) - SUM(offered_contacts)) / SUM(offered_contacts) AS forecast_bias
+      FROM governed.gov_queue_daily
+      WHERE queue = 'Pharmacy' AND date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30'
+
+  - id: h07
+    difficulty: medium
+    question: Which call reason drove the most Benefits volume in August?
+    ordered: true
+    expected_sql: |
+      SELECT call_reason, SUM(offered_contacts) AS offered_contacts FROM governed.gov_contacts_interval
+      WHERE queue = 'Benefits' AND date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+      GROUP BY call_reason ORDER BY offered_contacts DESC LIMIT 1
+
+  - id: h08
+    difficulty: medium
+    question: What was schedule adherence for Phoenix agents last week?
+    expected_sql: |
+      SELECT SUM(adherent_seconds) / SUM(scheduled_seconds) AS schedule_adherence FROM governed.gov_agent_daily
+      WHERE site = 'Phoenix' AND date BETWEEN DATE '2026-10-25' AND DATE '2026-10-31'
+
+  - id: h09
+    difficulty: hard
+    question: Compare Enrollment service level in September and October.
+    expected_sql: |
+      SELECT
+        SUM(CASE WHEN date < DATE '2026-10-01' THEN answered_within_sl END)
+          / SUM(CASE WHEN date < DATE '2026-10-01' THEN offered_contacts END) AS sl_september,
+        SUM(CASE WHEN date >= DATE '2026-10-01' THEN answered_within_sl END)
+          / SUM(CASE WHEN date >= DATE '2026-10-01' THEN offered_contacts END) AS sl_october
+      FROM governed.gov_queue_daily
+      WHERE queue = 'Enrollment' AND date BETWEEN DATE '2026-09-01' AND DATE '2026-10-31'
+
+  - id: h10
+    difficulty: hard
+    question: Show weekly AHT for Claims over the last 3 weeks.
+    ordered: true
+    expected_sql: |
+      SELECT date - CAST(dayofweek(date) AS INTEGER) AS week_start,
+             SUM(total_handle_seconds) / SUM(handled_contacts) AS aht_seconds
+      FROM governed.gov_queue_daily
+      WHERE queue = 'Claims' AND date BETWEEN DATE '2026-10-11' AND DATE '2026-10-31'
+      GROUP BY week_start ORDER BY week_start
+
+  - id: h11
+    difficulty: hard
+    question: Which queue's abandonment rate rose the most from October 1-15 to October 16-31?
+    ordered: true
+    expected_sql: |
+      SELECT queue,
+             SUM(CASE WHEN date >= DATE '2026-10-16' THEN abandoned_contacts END)
+               / SUM(CASE WHEN date >= DATE '2026-10-16' THEN offered_contacts END)
+             - SUM(CASE WHEN date < DATE '2026-10-16' THEN abandoned_contacts END)
+               / SUM(CASE WHEN date < DATE '2026-10-16' THEN offered_contacts END) AS abandonment_rate_change
+      FROM governed.gov_queue_daily WHERE date BETWEEN DATE '2026-10-01' AND DATE '2026-10-31'
+      GROUP BY queue ORDER BY abandonment_rate_change DESC LIMIT 1
+
+  - id: h12
+    difficulty: hard
+    question: Show Billing service level by half hour on October 20, only for half hours with at least 20 offered contacts.
+    ordered: true
+    expected_sql: |
+      SELECT interval_time, service_level FROM governed.gov_queue_interval
+      WHERE queue = 'Billing' AND date = DATE '2026-10-20' AND offered_contacts >= 20
+      ORDER BY interval_time

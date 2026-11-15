@@ -17,7 +17,8 @@ class OracleProvider:
     name = "oracle"
 
     def __init__(self):
-        self.golden = {q["question"]: q for q in yaml.safe_load((EVALS / "golden_questions.yml").read_text())["questions"]}
+        self.golden = {q["question"]: q for f in ("golden_questions.yml", "holdout_questions.yml")
+                       for q in yaml.safe_load((EVALS / f).read_text())["questions"]}
         self.adv = {q["question"]: q for q in yaml.safe_load((EVALS / "adversarial.yml").read_text())["questions"]}
 
     def generate(self, system_prompt: str, question: str) -> LLMResult:

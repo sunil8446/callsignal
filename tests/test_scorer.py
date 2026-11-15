@@ -29,4 +29,17 @@ def test_numeric_tolerance_and_dates():
 
 def test_row_count_and_missing_columns():
     assert not results_match([[1.0], [2.0]], [[1.0]])
-    assert not results_match([["a", 1.0]], [["a"]])
+    assert not results_match([["a", 1.0], ["b", 2.0]], [["a"], ["b"]])  # missing values on multi-row answers
+
+
+def test_shape_equivalences():
+    from datetime import datetime
+    # long vs wide
+    assert results_match([[0.775, 0.783]], [["September", 0.775], ["October", 0.783]])
+    assert not results_match([[0.775, 0.783]], [["September", 0.783], ["October", 0.775]])
+    # identifier-only for a single-row "which" answer
+    assert results_match([["Technical Support", 0.0091]], [["Technical Support"]])
+    assert not results_match([["Technical Support", 0.0091]], [["Billing"]])
+    assert not results_match([["a", 1.0], ["b", 2.0]], [["a"], ["b"]])  # multi-row answers still need values
+    # midnight timestamp == date
+    assert results_match([[date(2026, 10, 11), 489.85]], [[datetime(2026, 10, 11), 489.85]])

@@ -78,14 +78,14 @@ uv run pytest
 
 # Evals (oracle = harness self-check; gemini needs GEMINI_API_KEY)
 uv run python -m evals.run_eval --provider oracle
-uv run python -m evals.run_eval --provider gemini --model gemini-2.5-flash --pause 4
+uv run python -m evals.run_eval --provider gemini --model gemini-3.5-flash --pause 4
 
 # API + chat UI at http://localhost:8765 (offline demo: replays reference answers for the
 # example/golden/adversarial/anomaly questions; not a model)
 CALLSIGNAL_LLM=scripted uv run uvicorn app.main:app --port 8765
 
 # API with Gemini (free key from Google AI Studio; set it in your shell, never commit it)
-export GEMINI_API_KEY=...        # optional: GEMINI_MODEL=gemini-2.5-flash
+export GEMINI_API_KEY=...        # optional: GEMINI_MODEL=gemini-3.5-flash
 uv run uvicorn app.main:app --port 8765
 curl -s -X POST localhost:8765/ask -H 'Content-Type: application/json' \
   -d '{"question": "What was service level for Pharmacy last Tuesday?"}'

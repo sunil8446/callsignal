@@ -1,2 +1,3 @@
-reports/*.json
+reports/**/*.json
 !reports/history.jsonl
+reports/**/2026*.md
