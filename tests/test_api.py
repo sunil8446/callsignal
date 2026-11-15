@@ -81,7 +81,6 @@ def test_feedback_and_metrics(client):
     assert m["requests"] >= 1 and m["feedback"] == {"up": 1}
 
 
-def test_health_and_explain_stub(client):
+def test_health(client):
     h = client.get("/health").json()
     assert h["data_complete_through"] == "2026-10-31" and "gov_queue_daily" in h["governed_views"]
-    assert client.post("/explain").status_code == 501

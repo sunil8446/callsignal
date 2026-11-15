@@ -28,11 +28,15 @@ class LLMProvider(Protocol):
     def generate(self, system_prompt: str, question: str) -> LLMResult: ...
 
 
-def parse_reply(text: str) -> dict:
+def parse_json(text: str) -> dict:
     text = text.strip()
     if text.startswith("```"):
         text = text.strip("`").removeprefix("json").strip()
-    data = json.loads(text)
+    return json.loads(text)
+
+
+def parse_reply(text: str) -> dict:
+    data = parse_json(text)
     if data.get("status") not in {"sql", "clarify", "refuse"}:
         raise ValueError(f"bad status {data.get('status')!r}")
     return data
@@ -74,14 +78,47 @@ class GeminiProvider:
             raw=resp.text,
         )
 
+    def _complete(self, system_prompt: str, prompt: str, json_mode: bool) -> str:
+        from google.genai import types
+
+        resp = self.client.models.generate_content(
+            model=self.model, contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt, temperature=0,
+                response_mime_type="application/json" if json_mode else None,
+            ),
+        )
+        return resp.text or ""
+
+    def text(self, system_prompt: str, prompt: str) -> str:
+        """Free-text completion (root-cause summaries)."""
+        return self._complete(system_prompt, prompt, json_mode=False)
+
+    def json(self, system_prompt: str, prompt: str) -> dict:
+        """Structured completion (parsing a 'why did X change' question)."""
+        return parse_json(self._complete(system_prompt, prompt, json_mode=True))
+
 
 class ScriptedProvider:
     """Deterministic stand-in for tests and offline demos: maps a question to a canned reply."""
 
     name = "scripted"
 
-    def __init__(self, replies: dict[str, dict] | Callable[[str], dict]):
+    def __init__(self, replies: dict[str, dict] | Callable[[str], dict], texts: Callable[[str], str] | None = None,
+                 parses: dict[str, dict] | None = None):
         self.replies = replies
+        self.texts = texts
+        self.parses = parses or {}
+
+    def text(self, system_prompt: str, prompt: str) -> str:
+        if self.texts is None:
+            raise NotImplementedError("no scripted summary")
+        return self.texts(prompt)
+
+    def json(self, system_prompt: str, prompt: str) -> dict:
+        if prompt not in self.parses:
+            raise KeyError("no scripted parse for this question")
+        return self.parses[prompt]
 
     def generate(self, system_prompt: str, question: str) -> LLMResult:
         reply = self.replies(question) if callable(self.replies) else self.replies.get(question)
@@ -91,3 +128,4 @@ class ScriptedProvider:
             status=reply["status"], sql=reply.get("sql"), metrics=reply.get("metrics", []),
             message=reply.get("message"), model="scripted", latency_ms=0,
         )
+

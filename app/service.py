@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 import uuid
 from dataclasses import dataclass
@@ -16,6 +17,9 @@ from app.llm import LLMProvider, LLMResult
 from app.logstore import LogRecord, LogStore
 from app.prompt import build_system_prompt, load_examples, prompt_fingerprint
 from app.ratelimit import RateLimiter
+from rootcause.engine import ExplainError, RootCauseEngine
+from rootcause.parse import parse_question, to_request
+from rootcause.summary import summarize as summarize_explain
 
 RATIO_COLUMNS = {"service_level", "abandonment_rate", "schedule_adherence", "forecast_accuracy"}
 
@@ -66,6 +70,7 @@ class Assistant:
         self.examples = load_examples(settings.examples_path)
         self.prompt_version = prompt_fingerprint(self.catalog, self.examples)
         self.limiter = RateLimiter(settings.rate_limit_per_minute)
+        self.engine = RootCauseEngine(self.executor, self.catalog.allowed_views)
 
     def dates(self) -> tuple[date, date]:
         complete = self.executor.data_complete_through()
@@ -128,3 +133,49 @@ class Assistant:
         rows = [[_json_value(v) for v in r] for r in qr.rows]
         return finish(200, "answered", answer=summarize(qr.columns, qr.rows), columns=qr.columns, rows=rows,
                       sql=vq.sql, metric_definitions=definitions, views=vq.views, truncated=len(rows) >= self.settings.max_rows)
+
+    def explain(self, params: dict | None, question: str | None, user_id: str) -> AskResult:
+        """Root cause: structured params, or a natural-language question parsed by the LLM."""
+        t0 = time.perf_counter()
+        rec = LogRecord(request_id=str(uuid.uuid4()), ts=datetime.now(timezone.utc).replace(tzinfo=None),
+                        user_id=user_id, question=question or json.dumps(params, default=str), status="error",
+                        llm_provider=self.llm.name, prompt_version=self.prompt_version)
+        today, complete = self.dates()
+        body: dict = {"request_id": rec.request_id, "data_complete_through": complete.isoformat()}
+
+        def finish(http: int, status: str, **extra) -> AskResult:
+            rec.status = status
+            rec.latency_ms = int((time.perf_counter() - t0) * 1000)
+            self.logs.write(rec)
+            body.update(status=status, latency_ms=rec.latency_ms, **extra)
+            return AskResult(http, body)
+
+        if not self.limiter.allow(user_id):
+            return finish(429, "rate_limited", message="Rate limit exceeded; try again in a minute.")
+        try:
+            if params is None:
+                parsed = parse_question(self.llm, question or "", today, complete)
+                if parsed["status"] != "ok":
+                    status = "clarification" if parsed["status"] == "clarify" else "refused"
+                    return finish(200, status, message=parsed.get("message"))
+                params = parsed
+                body["parsed_request"] = {k: v for k, v in parsed.items() if k != "status"}
+            req = to_request(params)
+            result = self.engine.explain(req)
+        except ExplainError as e:
+            rec.rejection_code, rec.rejection_detail = "invalid_request", str(e)
+            return finish(400, "rejected", message=str(e), rejection={"code": "invalid_request", "detail": str(e)})
+        except Exception as e:
+            rec.rejection_detail = f"explain_error: {type(e).__name__}: {e}"[:500]
+            return finish(502, "error", message="Root-cause analysis failed.")
+
+        summary, source, bad = summarize_explain(result, self.llm, question or "")
+        result.summary, result.summary_source = summary, source
+        rec.executed_sql = "\n;\n".join(result.sql)
+        if bad:
+            rec.rejection_code, rec.rejection_detail = "ungrounded_summary", f"numbers not in results: {bad}"
+        out = result.to_dict()
+        out["segments"] = {k: v[:10] for k, v in out["segments"].items()}  # top 10 per dimension in the response
+        definition = self.catalog.definition(result.metric)
+        return finish(200, "explained", explanation=out, metric_definitions=[definition] if definition else [],
+                      summary_rejected_numbers=bad or None)

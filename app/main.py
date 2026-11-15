@@ -25,6 +25,16 @@ class FeedbackRequest(BaseModel):
     comment: str | None = Field(default=None, max_length=2000)
 
 
+class ExplainBody(BaseModel):
+    question: str | None = Field(default=None, max_length=1000)
+    metric: str | None = None
+    dates: list[str] | None = None
+    baseline_dates: list[str] | None = None
+    filters: dict[str, str] | None = None
+    window: list[str] | None = Field(default=None, min_length=2, max_length=2)
+    dimensions: list[str] | None = None
+
+
 def make_llm(settings: Settings) -> LLMProvider:
     if settings.llm_provider == "gemini":
         return GeminiProvider(settings.gemini_model)
@@ -60,8 +70,12 @@ def create_app(assistant: Assistant | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.post("/explain")
-    def explain():
-        raise HTTPException(501, "Root-cause explanations arrive in Phase 4.")
+    def explain(req: ExplainBody, x_user_id: str = Header(default="anonymous", max_length=128)):
+        if req.metric is None and not req.question:
+            raise HTTPException(422, "send either `question` or structured `metric` + `dates`")
+        params = None if req.metric is None else req.model_dump(exclude={"question"}, exclude_none=True)
+        res = state["assistant"].explain(params, req.question, x_user_id)
+        return JSONResponse(res.body, status_code=res.http_status)
 
     @app.get("/health")
     def health():

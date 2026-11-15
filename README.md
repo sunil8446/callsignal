@@ -57,7 +57,7 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Airflow DAGs | ⬜ |
 | FastAPI + guardrails | ✅ `/ask`, `/feedback`, `/health`, `/metrics`; 6-layer SQL guardrail; 34-case injection corpus; request logging. Gemini path not yet run against the live API |
 | Eval harness + gate | ✅ result-set scorer, runner, regression gate; oracle self-check 100%. No real-model run yet |
-| Root-cause engine | ⬜ |
+| Root-cause engine + `/explain` | ✅ exact mix/rate decomposition, calendar facts, grounded LLM summaries; planted driver ranked #1 for 4 of 4 anomalies (structured requests) |
 | Terraform + CI/CD | ⬜ |
 
 ## Quick start (local)
@@ -109,6 +109,23 @@ The dbt views reproduce the generator's independent anomaly check exactly (e.g. 
 5. **Response**: deterministic answer text, the rows, the executed SQL, metric definitions from the catalog, and "data complete through".
 6. **Log** row in `assistant_logs`: question, generated vs executed SQL, rejection code, latency, tokens, prompt version, feedback.
 
+## How `/explain` works
+
+`POST /explain` takes either structured parameters (`metric`, `dates`, `filters`, `window`) or a `question` the LLM converts into them; every parameter is then validated against the catalog and the actual dimension values.
+
+The engine ([`rootcause/engine.py`](rootcause/engine.py)) compares the target period with the same weekdays in the previous four weeks and decomposes the change across each allowed dimension. For ratio metrics it uses an exact shift-share split, so the contributions of each dimension sum to the total change:
+
+- **mix effect** `(w_t − w_b) · (r_b − R_b)`: volume moved toward segments with above/below-average rates
+- **rate effect** `w_t · (r_t − r_b)`: a segment's own rate changed
+
+Findings are ranked by contribution, with calendar facts (US holidays) added deterministically. The LLM may rephrase the result, but a summary containing any number not present in the findings is discarded in favor of the template ([`rootcause/summary.py`](rootcause/summary.py)).
+
+```bash
+curl -s -X POST localhost:8765/explain -H 'Content-Type: application/json' \
+  -d '{"metric":"aht","dates":["2026-10-06"],"filters":{"queue":"Pharmacy"},"window":["14:00","16:00"]}'
+uv run python -m evals.run_rootcause_eval
+```
+
 ## Repo layout
 
 ```
@@ -131,6 +148,6 @@ Not yet measured. This section will contain only numbers produced by the eval ha
 
 - Execution accuracy on golden questions: **__%**
 - Adversarial set: **__ of 15** handled correctly, **__** unsafe queries executed
-- Root cause: planted driver in the top 3 for **__ of 4** anomalies
+- Root cause (structured requests, deterministic engine): planted driver ranked **#1 for 4 of 4** anomalies; on 15 control queue-days with nothing planted, none moved ≥10% (median 1.1%). The NL-question path (LLM parses the question) is not yet measured
 - p95 latency **__ s**, median cost per question **$__**
 - **__** dbt tests passing, including a reconciliation test

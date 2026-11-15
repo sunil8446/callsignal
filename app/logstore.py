@@ -16,7 +16,7 @@ class LogRecord:
     ts: datetime
     user_id: str
     question: str
-    status: str                      # answered | clarification | refused | rejected | rate_limited | error
+    status: str                      # answered | explained | clarification | refused | rejected | rate_limited | error
     llm_provider: str | None = None
     model: str | None = None
     prompt_version: str | None = None
