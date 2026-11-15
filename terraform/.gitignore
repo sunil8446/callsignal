@@ -2,3 +2,4 @@
 *.tfstate*
 terraform.tfvars
 .terraform.lock.hcl.bak
+*_override.tf

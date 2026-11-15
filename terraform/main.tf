@@ -3,7 +3,8 @@ locals {
     "bigquery.googleapis.com", "run.googleapis.com", "artifactregistry.googleapis.com",
     "secretmanager.googleapis.com", "iam.googleapis.com", "iamcredentials.googleapis.com",
     "sts.googleapis.com", "billingbudgets.googleapis.com", "storage.googleapis.com",
-    "cloudscheduler.googleapis.com",
+    "cloudscheduler.googleapis.com", "cloudresourcemanager.googleapis.com", "serviceusage.googleapis.com",
+    "monitoring.googleapis.com",
   ]
   datasets = {
     raw      = "Raw files loaded from GCS (pipeline writes)"
@@ -23,6 +24,7 @@ resource "google_project_service" "apis" {
 
 # ---------------------------------------------------------------- storage + warehouse
 resource "google_storage_bucket" "raw" {
+  depends_on                  = [google_project_service.apis]
   name                        = "${var.project_id}-callsignal-raw"
   location                    = var.bq_location
   uniform_bucket_level_access = true
@@ -82,16 +84,19 @@ resource "google_bigquery_table" "assistant_feedback" {
 
 # ---------------------------------------------------------------- service accounts
 resource "google_service_account" "app" {
+  depends_on   = [google_project_service.apis]
   account_id   = "callsignal-app"
   display_name = "CallSignal API (read-only governed)"
 }
 
 resource "google_service_account" "pipeline" {
+  depends_on   = [google_project_service.apis]
   account_id   = "callsignal-pipeline"
   display_name = "CallSignal pipeline (Airflow + dbt)"
 }
 
 resource "google_service_account" "ci" {
+  depends_on   = [google_project_service.apis]
   account_id   = "callsignal-ci"
   display_name = "CallSignal CI/CD deployer"
 }
@@ -260,7 +265,7 @@ resource "google_cloud_run_v2_service" "api" {
 
   # CI owns revisions and traffic splits (canary) after the first apply.
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, traffic, client, client_version]
+    ignore_changes = [template[0].containers[0].image, traffic, client, client_version, scaling] # service-level scaling is server-defaulted
   }
   depends_on = [google_secret_manager_secret_iam_member.app_reads_key]
 }
@@ -275,6 +280,7 @@ resource "google_cloud_run_v2_service_iam_member" "public" {
 
 # ---------------------------------------------------------------- budget alert
 resource "google_billing_budget" "budget" {
+  depends_on      = [google_project_service.apis]
   billing_account = var.billing_account_id
   display_name    = "callsignal-${var.project_id}"
   budget_filter {
@@ -300,6 +306,7 @@ resource "google_billing_budget" "budget" {
 }
 
 resource "google_monitoring_notification_channel" "budget_email" {
+  depends_on   = [google_project_service.apis]
   for_each     = toset(var.budget_alert_emails)
   display_name = "Budget alert ${each.value}"
   type         = "email"
