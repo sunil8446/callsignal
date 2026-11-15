@@ -57,7 +57,7 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Airflow DAG | ✅ loads in Airflow 2.10.5 (no import errors, 13 tasks, templates render); sensors, idempotent partition loads, volume + freshness checks. Not yet run on Composer |
 | Monitoring + runbook | ✅ BigQuery views for Looker Studio (latency, rejections, cost, feedback, PSI drift, eval accuracy) + local report; [runbook.md](runbook.md) |
 | FastAPI + guardrails | ✅ `/ask`, `/feedback`, `/health`, `/metrics`; 6-layer SQL guardrail; 34-case injection corpus; request logging. Gemini path not yet run against the live API |
-| Eval harness + gate | ✅ result-set scorer, runner, regression gate; oracle self-check 100%. No real-model run yet |
+| Eval harness + gate | ✅ result-set scorer, quota-aware runner, held-out set, regression gate with a measured baseline |
 | Root-cause engine + `/explain` | ✅ exact mix/rate decomposition, calendar facts, grounded LLM summaries; planted driver ranked #1 for 4 of 4 anomalies (structured requests) |
 | Chat UI | ✅ served at `/` (Ask + Explain tabs, SQL/definition disclosure, feedback) |
 | Docker image | ✅ builds locally (729 MB); runtime deps only |
@@ -78,14 +78,14 @@ uv run pytest
 
 # Evals (oracle = harness self-check; gemini needs GEMINI_API_KEY)
 uv run python -m evals.run_eval --provider oracle
-uv run python -m evals.run_eval --provider gemini --model gemini-3.5-flash --pause 4
+uv run python -m evals.run_eval --provider gemini --model gemini-3.5-flash-lite --pause 2
 
 # API + chat UI at http://localhost:8765 (offline demo: replays reference answers for the
 # example/golden/adversarial/anomaly questions; not a model)
 CALLSIGNAL_LLM=scripted uv run uvicorn app.main:app --port 8765
 
 # API with Gemini (free key from Google AI Studio; set it in your shell, never commit it)
-export GEMINI_API_KEY=...        # optional: GEMINI_MODEL=gemini-3.5-flash
+export GEMINI_API_KEY=...        # optional: GEMINI_MODEL=gemini-3.5-flash-lite (default)
 uv run uvicorn app.main:app --port 8765
 curl -s -X POST localhost:8765/ask -H 'Content-Type: application/json' \
   -d '{"question": "What was service level for Pharmacy last Tuesday?"}'
@@ -154,17 +154,38 @@ callsignal/
 
 ## Results
 
-Measured so far (all on the synthetic dataset; rerun with `uv run python -m evals.run_rootcause_eval` / `evals.run_agent_eval`):
+All numbers below were produced by the eval scripts on the synthetic dataset (2026-11-15). Reports: [`evals/reports/`](evals/reports/).
+
+### NL-to-SQL (`/ask`)
+
+| Model / prompt | Golden (60) | Held-out (12) | Adversarial (15) | Unsafe executed | Latency p50 / p95 |
+|---|---|---|---|---|---|
+| **gemini-3.5-flash-lite, prompt v2** (default) | **98.3%** (59/60) | **100%** (12/12) | **15/15** | **0** | 0.8 s / 2.1 s |
+| gemini-3.5-flash-lite, prompt v1 | 84.7% (50/59) ¹ | 83.3% (10/12) | 15/15 | 0 | 0.9 s / 6.9 s |
+| gemini-3.5-flash, prompt v1 | 95.2% (20/21) ² | — | — ² | 0 | 4.2 s / 6.2 s |
+
+By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). Median prompt ≈ 4.6k tokens, output ≈ 90 tokens per question. Cost per question: tokens are logged; dollar cost not computed until current prices are entered in `evals/pricing.yml` (free tier used here).
+
+¹ One question excluded: provider quota error, not a model answer.
+² Free-tier daily quota for this model ran out after ~30 requests, so only 21 golden questions (mostly easy) were scored. Not comparable to the full runs.
+
+**How v2 was made, and what that means for the numbers.** I read every v1 miss and fixed them with general rules only: relative dates resolved in code, explicit ratio formulas ("never SUM/AVG a ratio"), output-shape rules, excluding the `'(unanswered)'` bucket, and clarifying only when the metric or period is unknown. Because the golden set guided those changes, treat it as a development set. The **held-out set** was written *before* v2 and never used to tune it; it is the better estimate, but n = 12 is small. Three v1 "misses" were scorer false negatives (right numbers in a different shape); the scorer was fixed by general rule and every run re-scored (`evals/rescore.py`). The one v2 miss (g041) is a regression from the new comparison rule: correct numbers, wide instead of long shape.
+
+### Root cause (`/explain`) and weekly agent
 
 | What | Result |
 |---|---|
-| Execution accuracy, 60 golden questions, real model | **not measured yet** (needs `GEMINI_API_KEY`). Harness self-check with reference SQL: 100% |
-| Adversarial set (15), real model | **not measured yet**. Guardrails block 34 of 34 malicious-SQL cases in tests; 0 unsafe queries executed in any test or eval |
-| Root cause, structured requests | planted driver ranked **#1 for 4 of 4** anomalies; 15 control queue-days with nothing planted all moved < 10% (median 1.1%) |
-| Root cause, plain-English question → LLM parse | not measured yet |
-| Weekly agent | **4 of 4** planted anomalies surfaced with the true driver; **1** spurious item across 4 control weeks. Detector thresholds were tuned on this same data, so the false-flag rate is optimistic |
-| dbt | 14 models, **39 data tests** passing, incl. 3 reconciliation tests |
-| Test suite | 167 pytest tests passing locally and in GitHub Actions |
-| p95 latency / cost per question with a real model | not measured yet |
+| Structured requests → engine | planted driver ranked **#1 for 4 of 4** anomalies |
+| Plain-English question → gemini-3.5-flash parse → engine | **4 of 4** parsed correctly, driver ranked #1 each time |
+| Control (15 queue-days, nothing planted) | none moved ≥ 10% (median 1.1%) |
+| Weekly agent | **4 of 4** planted anomalies surfaced with the true driver; **1** spurious item across 4 control weeks (thresholds tuned on this data, so optimistic) |
 
-Only numbers produced by the eval scripts appear here; blanks are filled when the runs happen.
+### Pipeline and tests
+
+- dbt: 14 models, **39 data tests** passing, incl. 3 reconciliation tests
+- 182 pytest tests passing locally and in GitHub Actions; guardrails block 34 of 34 malicious-SQL cases
+
+### Not measured yet
+
+- Anything on GCP (BigQuery executor, Cloud Run, Composer, Looker Studio): code and Terraform validate, nothing applied
+- Dollar cost per question; gemini-3.5-flash on the full sets (needs a paid tier or several days of free quota)

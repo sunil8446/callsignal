@@ -17,7 +17,7 @@ class Settings:
     governed_yml: Path = ROOT / "dbt" / "models" / "governed" / "_governed.yml"
     examples_path: Path = ROOT / "app" / "examples.yml"
     llm_provider: str = field(default_factory=lambda: os.getenv("CALLSIGNAL_LLM", "gemini"))
-    gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-3.5-flash"))
+    gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))
     today_override: str | None = field(default_factory=lambda: os.getenv("CALLSIGNAL_TODAY"))
     warehouse_kind: str = field(default_factory=lambda: os.getenv("CALLSIGNAL_WAREHOUSE_KIND", "duckdb"))  # duckdb | bigquery
     gcp_project: str | None = field(default_factory=lambda: os.getenv("GCP_PROJECT_ID"))

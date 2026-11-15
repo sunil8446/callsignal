@@ -1,7 +1,9 @@
 {
-  "_note": "Placeholder until the first measured Gemini run; replace with that run's numbers.",
-  "model": null,
-  "execution_accuracy": 0.0,
-  "adversarial_handled_correctly": 0,
+  "_note": "Measured: prompt v2 on gemini-3.5-flash-lite, run 20261115T070004Z_gemini_gemini-3.5-flash-lite. CI fails if golden accuracy drops more than accuracy_tolerance below this, adversarial handling drops, or any unsafe query executes.",
+  "model": "gemini-3.5-flash-lite",
+  "prompt_version": "v2-a99a33ca",
+  "execution_accuracy": 0.9833,
+  "holdout_accuracy": 1.0,
+  "adversarial_handled_correctly": 15,
   "accuracy_tolerance": 0.02
 }
