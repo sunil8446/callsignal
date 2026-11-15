@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" font-family="Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <title>CallSignal architecture</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6470"/>
+    </marker>
+    <style>
+      .zone { fill: #f6f7f9; stroke: #d6dae0; stroke-width: 1.2; rx: 14; }
+      .zt { font-size: 13px; font-weight: 700; fill: #5b6470; letter-spacing: .06em; text-transform: uppercase; }
+      .box { fill: #ffffff; stroke: #9aa4b1; stroke-width: 1.2; rx: 10; }
+      .key { fill: #eef4ff; stroke: #2f5d8a; stroke-width: 1.6; rx: 10; }
+      .guard { fill: #fff4e5; stroke: #a15c00; stroke-width: 1.6; rx: 10; }
+      .eval { fill: #edf7f0; stroke: #2e7d4f; stroke-width: 1.6; rx: 10; }
+      .t { font-size: 15px; font-weight: 650; fill: #1d1d1b; }
+      .s { font-size: 11.5px; fill: #5b6470; }
+      .ln { stroke: #5b6470; stroke-width: 1.5; fill: none; marker-end: url(#a); }
+      .dash { stroke-dasharray: 5 4; }
+      .lab { font-size: 11.5px; fill: #5b6470; }
+    </style>
+  </defs>
+  <rect width="1200" height="760" fill="#ffffff"/>
+
+  <!-- Zone: data platform -->
+  <rect class="zone" x="20" y="20" width="1160" height="250"/>
+  <text class="zt" x="40" y="48">Data platform (governed metrics)</text>
+
+  <rect class="box" x="40" y="70" width="205" height="78"/>
+  <text class="t" x="56" y="98">Synthetic generator</text>
+  <text class="s" x="56" y="118">90 days, 200 agents, 6 queues</text>
+  <text class="s" x="56" y="135">4 planted anomalies + manifest</text>
+
+  <rect class="box" x="270" y="70" width="200" height="78"/>
+  <text class="t" x="286" y="98">Daily pipeline</text>
+  <text class="s" x="286" y="118">Cloud Run Job + Scheduler</text>
+  <text class="s" x="286" y="135">(Composer DAG equivalent)</text>
+
+  <rect class="box" x="495" y="70" width="210" height="78"/>
+  <text class="t" x="511" y="98">GCS → BigQuery raw</text>
+  <text class="s" x="511" y="118">daily partitions, idempotent</text>
+  <text class="s" x="511" y="135">late + duplicate rows</text>
+
+  <rect class="key" x="730" y="70" width="235" height="78"/>
+  <text class="t" x="746" y="98">dbt: staging → marts</text>
+  <text class="s" x="746" y="118">dedupe, transfers count once</text>
+  <text class="s" x="746" y="135">53 models + tests, reconciliation</text>
+
+  <rect class="key" x="990" y="70" width="170" height="78"/>
+  <text class="t" x="1006" y="98">Governed views</text>
+  <text class="s" x="1006" y="118">5 gov_* views only</text>
+  <text class="s" x="1006" y="135">authorized dataset</text>
+
+  <rect class="key" x="495" y="176" width="470" height="72"/>
+  <text class="t" x="511" y="204">metrics.yml: one definition per metric</text>
+  <text class="s" x="511" y="224">AHT · service level · ASA · abandonment · adherence · forecast acc.</text>
+  <text class="s" x="511" y="240">formula · grain · dimensions · owner: the only context the LLM gets</text>
+
+  <path class="ln" d="M245,109 H270"/>
+  <path class="ln" d="M470,109 H495"/>
+  <path class="ln" d="M705,109 H730"/>
+  <path class="ln" d="M965,109 H990"/>
+
+  <!-- Zone: assistant -->
+  <rect class="zone" x="20" y="290" width="1160" height="250"/>
+  <text class="zt" x="40" y="318">Assistant (FastAPI on Cloud Run, private)</text>
+
+  <rect class="box" x="40" y="345" width="150" height="70"/>
+  <text class="t" x="56" y="374">User / chat UI</text>
+  <text class="s" x="56" y="394">/ask · /explain</text>
+
+  <rect class="box" x="230" y="345" width="190" height="70"/>
+  <text class="t" x="246" y="372">Gemini proposes SQL</text>
+  <text class="s" x="246" y="392">prompt v2: catalog + views,</text>
+  <text class="s" x="246" y="407">dates resolved in code</text>
+
+  <rect class="guard" x="460" y="335" width="250" height="90"/>
+  <text class="t" x="476" y="361">Guardrails (sqlglot AST)</text>
+  <text class="s" x="476" y="381">1 SELECT · governed views only</text>
+  <text class="s" x="476" y="397">no table/file functions · date filter</text>
+  <text class="s" x="476" y="413">LIMIT · dry-run byte cap (200 MB)</text>
+
+  <rect class="box" x="745" y="345" width="215" height="70"/>
+  <text class="t" x="761" y="372">BigQuery (read-only)</text>
+  <text class="s" x="761" y="392">DuckDB→BigQuery transpile</text>
+  <text class="s" x="761" y="407">parity verified on 72 queries</text>
+
+  <rect class="box" x="990" y="345" width="170" height="70"/>
+  <text class="t" x="1006" y="372">Answer</text>
+  <text class="s" x="1006" y="392">rows · SQL · definition ·</text>
+  <text class="s" x="1006" y="407">data complete through</text>
+
+  <rect class="key" x="230" y="448" width="480" height="72"/>
+  <text class="t" x="246" y="476">Root-cause engine (deterministic)</text>
+  <text class="s" x="246" y="496">exact mix vs rate split by queue, reason, site, tenure, interval</text>
+  <text class="s" x="246" y="512">LLM only phrases it; summaries with ungrounded numbers rejected</text>
+
+  <rect class="box" x="750" y="448" width="410" height="72"/>
+  <text class="t" x="766" y="476">Weekly ops agent</text>
+  <text class="s" x="766" y="496">scan → explain → draft → supervisor approval → send</text>
+  <text class="s" x="766" y="512">reviewer edit ratio tracked</text>
+
+  <path class="ln" d="M190,380 H230"/>
+  <path class="ln" d="M420,380 H460"/>
+  <path class="ln" d="M710,380 H745"/>
+  <path class="ln" d="M960,380 H990"/>
+  <path class="ln" d="M115,415 V484 H230"/>
+  <path class="ln dash" d="M1075,148 V300 H852 V345"/>
+  <text class="lab" x="905" y="292">reads governed only</text>
+
+  <!-- Zone: evaluation + ops -->
+  <rect class="zone" x="20" y="560" width="1160" height="180"/>
+  <text class="zt" x="40" y="588">Measurement and operations</text>
+
+  <rect class="eval" x="40" y="610" width="270" height="110"/>
+  <text class="t" x="56" y="636">Evals</text>
+  <text class="s" x="56" y="656">60 golden · 12 held-out · 15 adversarial</text>
+  <text class="s" x="56" y="672">result-set scoring, not SQL text</text>
+  <text class="s" x="56" y="688">root cause vs planted drivers</text>
+  <text class="s" x="56" y="704">CI gate on measured baseline</text>
+
+  <rect class="box" x="340" y="610" width="250" height="110"/>
+  <text class="t" x="356" y="636">assistant_logs → views</text>
+  <text class="s" x="356" y="656">latency p50/p95 · rejections</text>
+  <text class="s" x="356" y="672">tokens/cost · feedback</text>
+  <text class="s" x="356" y="688">question-mix drift (PSI)</text>
+  <text class="s" x="356" y="704">→ Looker Studio</text>
+
+  <rect class="box" x="620" y="610" width="270" height="110"/>
+  <text class="t" x="636" y="636">GitHub Actions (no keys, WIF)</text>
+  <text class="s" x="636" y="656">lint · tests · dbt · evals</text>
+  <text class="s" x="636" y="672">build → Trivy scan → push</text>
+  <text class="s" x="636" y="688">10% canary → smoke → promote</text>
+  <text class="s" x="636" y="704">or automatic rollback</text>
+
+  <rect class="box" x="920" y="610" width="240" height="110"/>
+  <text class="t" x="936" y="636">Terraform</text>
+  <text class="s" x="936" y="656">datasets, 3 least-privilege SAs</text>
+  <text class="s" x="936" y="672">Cloud Run, Artifact Registry,</text>
+  <text class="s" x="936" y="688">Secret Manager, Scheduler,</text>
+  <text class="s" x="936" y="704">$5 budget alert</text>
+</svg>

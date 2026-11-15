@@ -26,6 +26,10 @@ The data is synthetic, and the generator plants known problems in it, for exampl
 
 ## Architecture
 
+![CallSignal architecture](docs/architecture.svg)
+
+Data lineage (dbt docs, single file; download and open in a browser): [`docs/dbt/index.html`](docs/dbt/index.html)
+
 ```
 Synthetic data generator (Python)
         │  daily files
@@ -165,7 +169,7 @@ All numbers below were produced by the eval scripts on the synthetic dataset (20
 | gemini-3.5-flash-lite, prompt v1 | 84.7% (50/59) ¹ | 83.3% (10/12) | 15/15 | 0 | 0.9 s / 6.9 s |
 | gemini-3.5-flash, prompt v1 | 95.2% (20/21) ² | — | — ² | 0 | 4.2 s / 6.2 s |
 
-By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). Median prompt ≈ 4.6k tokens, output ≈ 90 tokens per question. Cost per question: tokens are logged; dollar cost not computed until current prices are entered in `evals/pricing.yml` (free tier used here).
+By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). Median prompt ≈ 4.6k tokens, output ≈ 90 tokens per question. **Cost: ≈ $0.0016 per question** at the paid-tier list price for gemini-3.5-flash-lite ($0.30 / $2.50 per 1M input / output tokens, [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), checked 2026-11-15), so a full 87-question eval run ≈ $0.14. This is a lower bound: thinking tokens (billed as output) were not logged in these runs; they are from now on. Actual spend was $0 (free tier); BigQuery scanned well under 1 MB per question.
 
 ¹ One question excluded: provider quota error, not a model answer.
 ³ As first run, 91.7% (11/12): h12's correct SQL failed on a bug in our DuckDB→BigQuery translation (BigQuery resolves names in `HAVING` to output aliases). After fixing the translator, the same stored SQL was re-executed and is correct. BigQuery latency is higher because every query is dry-run first for the byte cap.
@@ -197,5 +201,5 @@ By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). M
 
 ### Not measured yet
 
-- Looker Studio dashboard (views are written; not connected yet)
-- Dollar cost per question; gemini-3.5-flash on the full sets (needs a paid tier or several days of free quota)
+- Looker Studio dashboard: the `logs.v_*` views are live in BigQuery; the dashboard itself is not built yet
+- gemini-3.5-flash on the full sets (needs a paid tier or several days of free quota)

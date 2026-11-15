@@ -80,7 +80,9 @@ class GeminiProvider:
             status=data["status"], sql=data.get("sql"), metrics=data.get("metrics") or [],
             message=data.get("message"), model=self.model, latency_ms=latency,
             prompt_tokens=getattr(usage, "prompt_token_count", None),
-            output_tokens=getattr(usage, "candidates_token_count", None),
+            # Thinking tokens are billed as output; count them with the visible output.
+            output_tokens=((getattr(usage, "candidates_token_count", None) or 0)
+                           + (getattr(usage, "thoughts_token_count", None) or 0)) if usage else None,
             raw=resp.text,
         )
 

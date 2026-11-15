@@ -16,13 +16,13 @@ GROUP BY day;
 
 -- 2. Guardrail rejections by reason
 CREATE OR REPLACE VIEW `PROJECT.logs.v_rejections` AS
-SELECT
-  DATE(ts) AS day,
-  COALESCE(rejection_code, '(none)') AS rejection_code,
-  COUNT(*) AS requests,
-  SAFE_DIVIDE(COUNT(*), SUM(COUNT(*)) OVER (PARTITION BY DATE(ts))) AS share_of_day
-FROM `PROJECT.logs.assistant_logs`
-GROUP BY day, rejection_code;
+SELECT day, rejection_code, requests,
+       SAFE_DIVIDE(requests, SUM(requests) OVER (PARTITION BY day)) AS share_of_day
+FROM (
+  SELECT DATE(ts) AS day, COALESCE(rejection_code, '(none)') AS rejection_code, COUNT(*) AS requests
+  FROM `PROJECT.logs.assistant_logs`
+  GROUP BY day, rejection_code
+);
 
 -- 3. Cost per question (prices in USD per 1M tokens; keep in sync with evals/pricing.yml)
 CREATE OR REPLACE VIEW `PROJECT.logs.v_cost` AS

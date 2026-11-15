@@ -15,7 +15,7 @@
 - Unsafe queries executed: **0**
 - Latency p50 / p95: 819 / 2136 ms
 - Tokens per question (median): prompt 4620, output 88
-- Median cost per question: n/a (set evals/pricing.yml)
+- Median cost per question: $0.00161
 
 | id | set | status | correct | rejection |
 |---|---|---|---|---|
