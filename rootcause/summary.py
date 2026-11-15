@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 
-from rootcause.engine import ExplainResult, fmt_value
+from rootcause.engine import ExplainResult, change_text, fmt_value
 
 NUM = re.compile(r"(?<![\w.])[-+]?\d[\d,]*(?:\.\d+)?")
 
@@ -28,7 +28,7 @@ def _span(r: ExplainResult) -> str:
 def template_summary(r: ExplainResult) -> str:
     scope = " ".join(f"{v}" for v in r.filters.values())
     direction = "rose" if r.change > 0 else "fell" if r.change < 0 else "was unchanged"
-    pct = f" {abs(r.change_pct):.0%}" if r.change_pct is not None and r.change else ""
+    pct = f" {change_text(r.baseline_value, r.target_value, r.change_pct, r.unit).lstrip('+−')}" if r.change else ""
     head = (f"{(scope + ' ') if scope else ''}{r.label} {direction}{pct} on {_span(r)} "
             f"({fmt_value(r.baseline_value, r.unit)} → {fmt_value(r.target_value, r.unit)}) "
             f"versus {len(r.baseline_dates)} baseline day(s).")
@@ -91,13 +91,15 @@ SUMMARY_SYSTEM = """\
 You write a 1-3 sentence explanation of a contact-center metric change for operations supervisors.
 Use ONLY numbers that appear in the JSON you are given (you may round them). Do not compute new
 numbers, do not speculate about causes beyond the findings, and do not mention SQL. Plain text only.
-Never state a share of the change above 100%: say the segment accounts for all of the change and that other
+Write ratios as percentages with one decimal (90.5%, never 0.90 or 0.905) and changes in ratio metrics in
+percentage points (e.g. "fell 4.8 pts"). Never state a share of the change above 100%: say the segment accounts for all of the change and that other
 segments partly offset it. Each finding is a separate driver; do not add drivers that are not listed."""
 
 
 def summary_payload(r: ExplainResult) -> str:
     d = {
-        "metric": r.label, "unit": r.unit, "scope": r.filters, "window": r.window, "dates": r.dates,
+        "metric": r.label, "unit": r.unit,
+        "change_display": change_text(r.baseline_value, r.target_value, r.change_pct, r.unit), "scope": r.filters, "window": r.window, "dates": r.dates,
         "baseline_days": len(r.baseline_dates), "baseline_value": r.baseline_value,
         "target_value": r.target_value, "change_pct": r.change_pct,
         "findings": [{"kind": f.kind, "dimension": f.dimension, "value": f.value, "detail": f.detail,

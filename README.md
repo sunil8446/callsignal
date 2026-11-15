@@ -189,6 +189,7 @@ By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). M
 | Plain-English question → gemini-3.5-flash parse → engine | **4 of 4** parsed correctly, driver ranked #1 each time |
 | Control (15 queue-days, nothing planted) | none moved ≥ 10% (median 1.1%) |
 | Weekly agent | **4 of 4** planted anomalies surfaced with the true driver; **1** spurious item across 4 control weeks (thresholds tuned on this data, so optimistic) |
+| Weekly agent, human review (edit ratio = share of the draft the reviewer changed) | **34.2%** before / **25.0%** after one round of fixes driven by the first review (n = 1 draft each, different weeks). Reviewer: the project owner, who identified the edits; final wording drafted with AI assistance in both reviews. Fixes: drop findings that only re-slice the main driver (e.g. sites of the same calls), plain wording for shares above 100%. Remaining edits were labels/units, fixed afterwards (not yet re-measured) |
 
 ### Pipeline and tests
 

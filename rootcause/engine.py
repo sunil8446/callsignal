@@ -348,6 +348,13 @@ def fmt_value(v: float | None, unit: str) -> str:
     return f"{v:,.0f}"
 
 
+def change_text(baseline: float, target: float, change_pct: float | None, unit: str) -> str:
+    """Ratio metrics change in percentage POINTS (90.5% -> 85.7% is -4.8 pts, not -5%)."""
+    if unit == "ratio":
+        return f"{(target - baseline) * 100:+.1f} pts".replace("-", "−")
+    return f"{change_pct:+.0%}".replace("-", "−") if change_pct is not None else ""
+
+
 def share_text(share: float | None) -> str:
     """Plain wording for a segment's share of a change. Shares above 100% are real (other segments moved the
     other way) but read as errors, so they are described rather than printed."""

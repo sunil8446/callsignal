@@ -132,3 +132,9 @@ def test_share_wording():
     assert share_text(1.13).startswith("more than the entire change")
     assert share_text(0.95) == "almost all of the change"
     assert share_text(0.32) == "32% of the change"
+
+
+def test_change_wording_uses_points_for_ratios():
+    from rootcause.engine import change_text
+    assert change_text(0.905, 0.857, -0.053, "ratio") == "−4.8 pts"
+    assert change_text(395, 520, 0.316, "seconds") == "+32%"

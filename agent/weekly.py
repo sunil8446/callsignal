@@ -23,7 +23,7 @@ from pathlib import Path
 import duckdb
 
 from app.guardrails import validate
-from rootcause.engine import ExplainRequest, RootCauseEngine, fmt_value, same_weekday_baseline
+from rootcause.engine import ExplainRequest, RootCauseEngine, change_text, fmt_value, same_weekday_baseline
 from rootcause.summary import summarize
 
 QUEUES = ["Pharmacy", "Billing", "Claims", "Enrollment", "Benefits", "Technical Support"]
@@ -197,13 +197,14 @@ class WeeklyAgent:
         res = self.engine.explain(ExplainRequest(det.metric, [date.fromisoformat(x) for x in det.dates],
                                                  filters=det.filters, window=det.window))
         text, source, _ = summarize(res, self.llm)
-        scope = det.filters.get("queue", "All queues")
+        scope = next(iter(det.filters.values()), None) or "Center-wide"
         span = det.dates[0] if len(det.dates) == 1 else f"{det.dates[0]} to {det.dates[-1]}"
         if det.window:
             span += f" {det.window[0]}–{det.window[1]}"
-        pct = f"{res.change_pct:+.0%}" if res.change_pct is not None else ""
-        headline = (f"{scope} {res.label}: {fmt_value(res.baseline_value, res.unit)} → "
-                    f"{fmt_value(res.target_value, res.unit)} ({pct}) on {span}")
+        delta = change_text(res.baseline_value, res.target_value, res.change_pct, res.unit)
+        label = res.label if scope != "Center-wide" else res.label[0].lower() + res.label[1:] if res.label != "AHT" else res.label
+        headline = (f"{scope} {label}: {fmt_value(res.baseline_value, res.unit)} → "
+                    f"{fmt_value(res.target_value, res.unit)} ({delta}) on {span}")
         findings = [{"rank": f.rank, "kind": f.kind, "dimension": f.dimension, "value": f.value, "detail": f.detail}
                     for f in res.findings]
         return Item(det, headline, text, source, findings, abs(res.change_pct or 0))
