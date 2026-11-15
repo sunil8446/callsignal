@@ -78,6 +78,15 @@ class ExplainRequest:
     window: tuple[str, str] | None = None        # ("14:00", "16:00"), end exclusive
     dimensions: list[str] | None = None
     top_n: int = 3
+    exclude: dict[str, str] = field(default_factory=dict)   # segments removed (used by the residual check)
+    residual_check: bool = True
+
+
+# A finding is "dominant" at >= DOMINANT_SHARE of the change. When one is, other findings are kept only if they
+# still explain >= INDEPENDENT_SHARE of the change after the dominant segment is removed: a site that is just
+# "the same calls, split by site" disappears; a genuinely separate problem stays.
+DOMINANT_SHARE = 0.5
+INDEPENDENT_SHARE = 0.25
 
 
 @dataclass
@@ -124,6 +133,7 @@ class ExplainResult:
     sql: list[str]
     summary: str = ""
     summary_source: str = "template"   # template | llm
+    suppressed: list[str] = field(default_factory=list)   # findings dropped as redundant with the main driver
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -190,6 +200,11 @@ class RootCauseEngine:
         if not spec:
             raise ExplainError(f"unknown metric {req.metric!r}; choose from {sorted(METRICS)}")
         dims = self._check(req, spec)
+        for k, v in req.exclude.items():
+            if k not in spec.dimensions:
+                raise ExplainError(f"cannot exclude on {k}")
+            if v not in self._allowed_values(spec.view, k):
+                raise ExplainError(f"unknown {k} value {v!r}")
         target = sorted(set(req.dates))
         baseline = sorted(set(req.baseline_dates or default_baseline(target)) - set(target))
         if not baseline:
@@ -197,6 +212,7 @@ class RootCauseEngine:
 
         where = [f"date IN ({', '.join(_lit(d) for d in target + baseline)})"]
         where += [f"{k} = {_q(v)}" for k, v in sorted(req.filters.items())]
+        where += [f"{k} <> {_q(v)}" for k, v in sorted(req.exclude.items())]
         if req.window:
             where.append(f"interval_time >= {_q(req.window[0])} AND interval_time < {_q(req.window[1])}")
         is_t = f"date IN ({', '.join(_lit(d) for d in target)})"
@@ -253,14 +269,50 @@ class RootCauseEngine:
             segs.sort(key=lambda s: -(s.contribution * (1 if change >= 0 else -1)))
             out[dim] = segs
 
-        findings = self._findings(target, out, change, spec, req.top_n)
+        findings = self._findings(target, out, change, spec, req.top_n * 3)
+        findings, suppressed = self._drop_redundant(req, findings, change)
         bv, tv = report(R_b), report(R_t)
         return ExplainResult(
             metric=spec.key, label=spec.label, unit=spec.unit, filters=dict(req.filters), window=req.window,
             dates=[d.isoformat() for d in target], baseline_dates=[d.isoformat() for d in baseline],
             baseline_value=bv, target_value=tv, change=tv - bv,
             change_pct=((tv - bv) / bv) if bv else None, findings=findings, segments=out, sql=sqls,
+            suppressed=suppressed,
         )
+
+    def _drop_redundant(self, req: ExplainRequest, findings: list[Finding], change: float) -> tuple[list[Finding], list[str]]:
+        segs = [f for f in findings if f.kind == "segment"]
+        other = [f for f in findings if f.kind != "segment"]
+        if not segs or not change or not req.residual_check or (segs[0].share_of_change or 0) < DOMINANT_SHARE:
+            kept = segs[: req.top_n]
+        else:
+            top = segs[0]
+            from dataclasses import replace
+            try:
+                res = self.explain(replace(req, exclude={**req.exclude, top.dimension: top.value},
+                                           residual_check=False, top_n=50))
+                resid = {(s.dimension, s.value): s.contribution for ss in res.segments.values() for s in ss}
+            except ExplainError:
+                resid = {}
+            kept, dropped = [top], []
+            for f in segs[1:]:
+                if f.dimension == top.dimension:
+                    ok = (f.share_of_change or 0) >= INDEPENDENT_SHARE
+                else:
+                    r = resid.get((f.dimension, f.value), 0.0)
+                    ok = r * change > 0 and abs(r) >= INDEPENDENT_SHARE * abs(change)
+                    if ok:
+                        f.detail += f" (independent of {top.dimension} = {top.value})"
+                (kept if ok else dropped).append(f)
+            kept = kept[: req.top_n]
+            findings = [f for f in other if f.kind == "calendar"] + kept + [f for f in other if f.kind != "calendar"]
+            for i, f in enumerate(findings, 1):
+                f.rank = i
+            return findings, [f"{f.dimension} = {f.value}" for f in dropped]
+        findings = [f for f in other if f.kind == "calendar"] + kept + [f for f in other if f.kind != "calendar"]
+        for i, f in enumerate(findings, 1):
+            f.rank = i
+        return findings, []
 
     def _findings(self, target, segments, change, spec, top_n) -> list[Finding]:
         findings: list[Finding] = []
@@ -296,8 +348,20 @@ def fmt_value(v: float | None, unit: str) -> str:
     return f"{v:,.0f}"
 
 
+def share_text(share: float | None) -> str:
+    """Plain wording for a segment's share of a change. Shares above 100% are real (other segments moved the
+    other way) but read as errors, so they are described rather than printed."""
+    if share is None:
+        return "part of the change"
+    if share > 1.05:
+        return "more than the entire change (other segments partly offset it)"
+    if share >= 0.9:
+        return "almost all of the change"
+    return f"{share:.0%} of the change"
+
+
 def _describe(s: Segment, effect: str, spec: MetricSpec) -> str:
-    share = f"{s.share_of_change:.0%} of the change" if s.share_of_change is not None else "part of the change"
+    share = share_text(s.share_of_change)
     if effect == "volume":
         return (f"{s.dimension} = {s.value}: {share}; {fmt_value(s.baseline_value, 'count')} → "
                 f"{fmt_value(s.target_value, 'count')} per day")

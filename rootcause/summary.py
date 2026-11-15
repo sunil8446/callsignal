@@ -90,7 +90,9 @@ def ungrounded_numbers(text: str, r: ExplainResult, question: str = "") -> list[
 SUMMARY_SYSTEM = """\
 You write a 1-3 sentence explanation of a contact-center metric change for operations supervisors.
 Use ONLY numbers that appear in the JSON you are given (you may round them). Do not compute new
-numbers, do not speculate about causes beyond the findings, and do not mention SQL. Plain text only."""
+numbers, do not speculate about causes beyond the findings, and do not mention SQL. Plain text only.
+Never state a share of the change above 100%: say the segment accounts for all of the change and that other
+segments partly offset it. Each finding is a separate driver; do not add drivers that are not listed."""
 
 
 def summary_payload(r: ExplainResult) -> str:
@@ -100,6 +102,7 @@ def summary_payload(r: ExplainResult) -> str:
         "target_value": r.target_value, "change_pct": r.change_pct,
         "findings": [{"kind": f.kind, "dimension": f.dimension, "value": f.value, "detail": f.detail,
                       "share_of_change": f.share_of_change, "effect": f.effect} for f in r.findings],
+        "not_separate_drivers": r.suppressed,
         "draft": template_summary(r),
     }
     return json.dumps(d, default=str)

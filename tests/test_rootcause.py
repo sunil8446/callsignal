@@ -103,3 +103,32 @@ def test_explain_clarify_and_validation(client):
     r = client.post("/explain", json={"metric": "aht", "dates": ["2026-10-06"], "filters": {"site": "Mars"}})
     assert r.status_code == 400 and "unknown site" in r.json()["message"]
     assert client.post("/explain", json={}).status_code == 422
+
+
+def test_residual_check_keeps_independent_driver_and_drops_overlap():
+    """A finding in another dimension survives only if it still explains the change once the main driver
+    is removed."""
+    from rootcause.engine import ExplainResult, Finding, Segment
+
+    eng = RootCauseEngine.__new__(RootCauseEngine)
+    main = Finding(1, "segment", "call_reason", "Prior authorization", "main", 0.8, 80.0, "rate")
+    overlap = Finding(2, "segment", "site", "Orlando", "overlap", 0.45, 45.0, "rate")
+    separate = Finding(3, "segment", "tenure_band", "0-6 months", "separate", 0.3, 30.0, "rate")
+
+    def residual(req):  # what remains after excluding Prior authorization
+        seg = lambda d, v, c: Segment(d, v, 0, 0, 0, 0, 0, c, c, None)  # noqa: E731
+        return ExplainResult("aht", "AHT", "seconds", {}, None, [], [], 0, 0, 0, None, [],
+                             {"site": [seg("site", "Orlando", 2.0)], "tenure_band": [seg("tenure_band", "0-6 months", 28.0)]}, [])
+
+    eng.explain = residual
+    req = ExplainRequest("aht", [date(2026, 10, 6)])
+    kept, dropped = eng._drop_redundant(req, [main, overlap, separate], change=100.0)
+    assert [f.value for f in kept] == ["Prior authorization", "0-6 months"]
+    assert dropped == ["site = Orlando"] and "independent of" in kept[1].detail
+
+
+def test_share_wording():
+    from rootcause.engine import share_text
+    assert share_text(1.13).startswith("more than the entire change")
+    assert share_text(0.95) == "almost all of the change"
+    assert share_text(0.32) == "32% of the change"
