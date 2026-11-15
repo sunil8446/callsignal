@@ -229,7 +229,7 @@ resource "google_cloud_run_v2_service" "api" {
 
   template {
     service_account = google_service_account.app.email
-    timeout         = "30s"
+    timeout         = "300s" # weekly-agent drafts run ~60 BigQuery queries
     scaling {
       min_instance_count = 0
       max_instance_count = 2
@@ -421,4 +421,43 @@ resource "google_bigquery_dataset_iam_member" "pipeline_ci_dataset" {
   dataset_id = google_bigquery_dataset.ds["ci"].dataset_id
   role       = "roles/bigquery.dataEditor"
   member     = google_service_account.pipeline.member
+}
+
+# Weekly-agent drafts and their review trail (append-only events; status derived in queries).
+resource "google_bigquery_table" "agent_drafts" {
+  dataset_id          = google_bigquery_dataset.ds["logs"].dataset_id
+  table_id            = "agent_drafts"
+  deletion_protection = true
+  schema = jsonencode([
+    { name = "draft_id", type = "STRING", mode = "REQUIRED" },
+    { name = "week_start", type = "STRING", mode = "REQUIRED" },
+    { name = "week_end", type = "STRING", mode = "REQUIRED" },
+    { name = "created_at", type = "STRING", mode = "REQUIRED" },
+    { name = "draft_md", type = "STRING", mode = "REQUIRED" },
+    { name = "items", type = "STRING", mode = "NULLABLE" },
+  ])
+}
+
+resource "google_bigquery_table" "agent_reviews" {
+  dataset_id          = google_bigquery_dataset.ds["logs"].dataset_id
+  table_id            = "agent_reviews"
+  deletion_protection = true
+  schema = jsonencode([
+    { name = "draft_id", type = "STRING", mode = "REQUIRED" },
+    { name = "reviewed_at", type = "STRING", mode = "REQUIRED" },
+    { name = "reviewer", type = "STRING", mode = "REQUIRED" },
+    { name = "decision", type = "STRING", mode = "REQUIRED" },
+    { name = "final_md", type = "STRING", mode = "NULLABLE" },
+    { name = "edit_ratio", type = "FLOAT64", mode = "NULLABLE" },
+  ])
+}
+
+resource "google_bigquery_table" "agent_sends" {
+  dataset_id          = google_bigquery_dataset.ds["logs"].dataset_id
+  table_id            = "agent_sends"
+  deletion_protection = true
+  schema = jsonencode([
+    { name = "draft_id", type = "STRING", mode = "REQUIRED" },
+    { name = "sent_at", type = "STRING", mode = "REQUIRED" },
+  ])
 }

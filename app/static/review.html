@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CallSignal Review</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e3e2dd;
+    --accent: #2f5d8a; --accent-text: #ffffff; --ok: #2e7d4f; --warn: #a15c00; --bad: #b3261e; --code: #f1f0ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --panel: #1f1f1d; --text: #ecebe6; --muted: #9c9b95; --border: #33322f;
+            --accent: #7fb0e0; --accent-text: #10202f; --ok: #6cc28f; --warn: #e0a64a; --bad: #f08a82; --code: #262624; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  a { color: var(--accent); }
+  .meta { color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: 300px 1fr; gap: 16px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; min-width: 0; }
+  h2 { font-size: 14px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  select, input[type=text], textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; }
+  textarea { min-height: 420px; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+  button { padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .row > input { flex: 1; min-width: 160px; }
+  ul.drafts { list-style: none; padding: 0; margin: 0; }
+  ul.drafts li { padding: 8px 6px; border-bottom: 1px solid var(--border); cursor: pointer; border-radius: 6px; }
+  ul.drafts li:hover, ul.drafts li.sel { background: var(--code); }
+  .status { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; font-weight: 700; }
+  .s-pending { color: var(--warn); } .s-approved { color: var(--ok); } .s-sent { color: var(--accent); } .s-rejected { color: var(--bad); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .preview { overflow-x: auto; }
+  .preview table { border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+  .preview th, .preview td { border-bottom: 1px solid var(--border); padding: 4px 10px; text-align: left; }
+  .preview h1 { font-size: 18px; } .preview h2 { font-size: 15px; color: var(--text); text-transform: none; letter-spacing: 0; margin-top: 16px; }
+  .msg { margin-top: 10px; font-size: 13px; }
+  .msg.err { color: var(--bad); } .msg.ok { color: var(--ok); }
+  .stats { font-size: 13px; color: var(--muted); }
+  .empty { color: var(--muted); font-size: 14px; padding: 30px 0; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Weekly summary review</h1>
+    <span class="meta"><a href="/">← Ask CallSignal</a> · drafts are never sent without approval</span>
+  </header>
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>New draft</h2>
+        <select id="week" aria-label="Week starting Sunday"></select>
+        <div class="row"><button class="primary" id="gen">Generate draft</button></div>
+        <div class="msg" id="genmsg"></div>
+      </div>
+      <div class="card">
+        <h2>Drafts</h2>
+        <ul class="drafts" id="list"></ul>
+        <div class="stats" id="stats"></div>
+      </div>
+    </div>
+    <div class="card" id="editor">
+      <div class="empty">Generate a draft or pick one from the list.</div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let current = null, view = "edit";
+
+// Sundays with a full week of data and 4 prior weeks for the baseline.
+(function weeks() {
+  const out = [], d = new Date(Date.UTC(2026, 9, 25));
+  while (d >= new Date(Date.UTC(2026, 7, 30))) { out.push(d.toISOString().slice(0, 10)); d.setUTCDate(d.getUTCDate() - 7); }
+  $("#week").innerHTML = out.map((w) => `<option value="${w}">Week of ${w}</option>`).join("");
+})();
+
+// Minimal markdown → HTML for the preview (headings, bold, italics, tables, numbered lists).
+function md(text) {
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/_(.+?)_/g, "<i>$1</i>");
+  const lines = text.split("\n"); let html = "", i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^\|/.test(l)) {
+      const rows = []; while (i < lines.length && /^\|/.test(lines[i])) rows.push(lines[i++]);
+      const cells = (r) => r.split("|").slice(1, -1).map((c) => c.trim());
+      html += "<table><thead><tr>" + cells(rows[0]).map((c) => `<th>${inline(c)}</th>`).join("") + "</tr></thead><tbody>"
+        + rows.slice(2).map((r) => "<tr>" + cells(r).map((c) => `<td>${inline(c)}</td>`).join("") + "</tr>").join("") + "</tbody></table>";
+      continue;
+    }
+    if (/^# /.test(l)) html += `<h1>${inline(l.slice(2))}</h1>`;
+    else if (/^## /.test(l)) html += `<h2>${inline(l.slice(3))}</h2>`;
+    else if (/^\d+\. /.test(l)) html += `<p>${inline(l)}</p>`;
+    else if (l.trim()) html += `<p>${inline(l)}</p>`;
+    i++;
+  }
+  return html;
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {headers: {"Content-Type": "application/json"}, ...opts});
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(b.detail || `HTTP ${r.status}`);
+  return b;
+}
+
+async function refresh() {
+  try {
+    const b = await api("/agent/drafts");
+    $("#list").innerHTML = b.drafts.length ? b.drafts.map((d) => `<li data-id="${esc(d.draft_id)}" class="${current && current.draft_id === d.draft_id ? "sel" : ""}">
+        <span class="status s-${esc(d.status)}">${esc(d.status)}</span> · week of ${esc(d.week_start)}
+        ${d.edit_ratio != null ? `<span class="meta"> · edits ${(d.edit_ratio * 100).toFixed(1)}%</span>` : ""}</li>`).join("")
+      : `<li class="meta">No drafts yet.</li>`;
+    $("#list").querySelectorAll("li[data-id]").forEach((li) => li.onclick = () => open(li.dataset.id));
+    const s = b.edit_stats;
+    $("#stats").textContent = s.reviewed ? `${s.reviewed} approved · mean edit ratio ${(s.mean_edit_ratio * 100).toFixed(1)}% · ${s.approved_unchanged} unchanged` : "";
+  } catch (e) { $("#list").innerHTML = `<li class="msg err">${esc(e.message)}</li>`; }
+}
+
+async function open(id) {
+  current = await api(`/agent/drafts/${encodeURIComponent(id)}`);
+  render(); refresh();
+}
+
+function render(msg = "", kind = "ok") {
+  const d = current, pending = d.status === "pending", approved = d.status === "approved";
+  const body = pending ? d.draft_md : (d.final_md || d.draft_md);
+  $("#editor").innerHTML = `
+    <div class="tabs">
+      <button data-v="edit" aria-selected="${view === "edit"}">${pending ? "Edit" : "Text"}</button>
+      <button data-v="preview" aria-selected="${view === "preview"}">Preview</button>
+      <span class="meta" style="margin-left:auto"><span class="status s-${esc(d.status)}">${esc(d.status)}</span>
+        ${d.reviewer ? ` · reviewed by ${esc(d.reviewer)}` : ""}${d.edit_ratio != null ? ` · edit ratio ${(d.edit_ratio * 100).toFixed(1)}%` : ""}</span>
+    </div>
+    ${view === "edit" ? `<textarea id="md" ${pending ? "" : "readonly"}>${esc(body)}</textarea>` : `<div class="preview">${md(body)}</div>`}
+    <div class="row">
+      ${pending ? `<input type="text" id="reviewer" placeholder="Your name (reviewer)" maxlength="128">
+        <button class="primary" id="approve">Approve</button><button id="reject">Reject</button>` : ""}
+      ${approved ? `<button class="primary" id="send">Send</button>` : ""}
+    </div>
+    <div class="msg ${kind === "err" ? "err" : "ok"}">${esc(msg)}</div>`;
+  $("#editor").querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+    if (pending && $("#md")) current.draft_md_edit = $("#md").value;
+    view = b.dataset.v; render();
+  });
+  if (pending && $("#md") && current.draft_md_edit != null) $("#md").value = current.draft_md_edit;
+  if ($("#approve")) $("#approve").onclick = () => review(true);
+  if ($("#reject")) $("#reject").onclick = () => review(false);
+  if ($("#send")) $("#send").onclick = send;
+}
+
+async function review(approve) {
+  const reviewer = $("#reviewer").value.trim();
+  if (!reviewer) return render("Enter your name to review.", "err");
+  const final_md = $("#md") ? $("#md").value : (current.draft_md_edit ?? current.draft_md);
+  try {
+    const r = await api(`/agent/drafts/${current.draft_id}/${approve ? "approve" : "reject"}`,
+      {method: "POST", body: JSON.stringify({reviewer, final_md: approve ? final_md : null})});
+    current = await api(`/agent/drafts/${current.draft_id}`); current.draft_md_edit = null;
+    render(approve ? `Approved. Edit ratio ${(r.edit_ratio * 100).toFixed(1)}%. Not sent yet.` : "Rejected."); refresh();
+  } catch (e) { render(e.message, "err"); }
+}
+
+async function send() {
+  try {
+    const r = await api(`/agent/drafts/${current.draft_id}/send`, {method: "POST"});
+    current = await api(`/agent/drafts/${current.draft_id}`);
+    render(`Sent (recorded at ${r.sent_to}).`); refresh();
+  } catch (e) { render(e.message, "err"); }
+}
+
+$("#gen").onclick = async () => {
+  $("#gen").disabled = true; $("#genmsg").className = "msg"; $("#genmsg").textContent = "Scanning the week and explaining changes… (can take a minute on BigQuery)";
+  try {
+    const r = await api("/agent/weekly", {method: "POST", body: JSON.stringify({week_start: $("#week").value})});
+    $("#genmsg").className = "msg ok"; $("#genmsg").textContent = `Draft ready: ${r.items} notable change(s).`;
+    view = "preview"; await open(r.draft_id);
+  } catch (e) { $("#genmsg").className = "msg err"; $("#genmsg").textContent = e.message; }
+  finally { $("#gen").disabled = false; }
+};
+refresh();
+</script>
+</body>
+</html>

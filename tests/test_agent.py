@@ -66,3 +66,6 @@ def test_agent_api_flow(settings, executor, tmp_path):
         assert c.post(f"/agent/drafts/{rid}/approve", json={"reviewer": "sup"}).json()["edit_ratio"] == 0
         assert c.post(f"/agent/drafts/{rid}/send").status_code == 200
         assert c.get(f"/agent/drafts/{rid}").json()["status"] == "sent"
+        listing = c.get("/agent/drafts").json()
+        assert listing["drafts"][0]["draft_id"] == rid and listing["edit_stats"]["reviewed"] == 1
+        assert c.get("/review").status_code == 200 and "Approve" in c.get("/review").text

@@ -343,3 +343,97 @@ class DraftStore:
                 "SELECT count(*), avg(edit_ratio), count(*) FILTER (WHERE edit_ratio = 0) "
                 "FROM weekly_drafts WHERE edit_ratio IS NOT NULL").fetchone()
         return {"reviewed": n, "mean_edit_ratio": avg, "approved_unchanged": unchanged}
+
+    def list(self, limit: int = 20) -> list[dict]:
+        with self.lock:
+            rows = self.con.execute(
+                "SELECT draft_id, week_start, week_end, created_at, status, reviewer, edit_ratio FROM weekly_drafts "
+                "ORDER BY created_at DESC LIMIT ?", [limit]).fetchall()
+        keys = ["draft_id", "week_start", "week_end", "created_at", "status", "reviewer", "edit_ratio"]
+        return [dict(zip(keys, r)) for r in rows]
+
+
+def _edit_ratio(draft_md: str, final_md: str) -> float:
+    return round(1 - difflib.SequenceMatcher(None, draft_md, final_md).ratio(), 4)
+
+
+class BigQueryDraftStore:
+    """Cloud draft store. Append-only events (drafts, reviews, sends) in the logs dataset, because
+    rows still in BigQuery's streaming buffer cannot be updated; status is derived from the events.
+    Same interface as DraftStore."""
+
+    def __init__(self, project: str, dataset: str = "logs", location: str = "us-central1"):
+        from google.cloud import bigquery
+
+        self.bq = bigquery
+        self.client = bigquery.Client(project=project, location=location)
+        self.t = {k: f"{project}.{dataset}.agent_{k}" for k in ("drafts", "reviews", "sends")}
+
+    def _insert(self, table: str, row: dict) -> None:
+        errors = self.client.insert_rows_json(self.t[table], [row])
+        if errors:
+            raise RuntimeError(f"insert into {table} failed: {errors}")
+
+    def _q(self, sql: str, **params) -> list:
+        cfg = self.bq.QueryJobConfig(query_parameters=[
+            self.bq.ScalarQueryParameter(k, "INT64" if isinstance(v, int) else "STRING", v) for k, v in params.items()])
+        return list(self.client.query(sql, job_config=cfg).result())
+
+    def _select(self) -> str:
+        return f"""
+            SELECT d.draft_id, d.week_start, d.week_end, d.created_at, d.draft_md, d.items,
+                   r.decision, r.final_md, r.reviewer, r.reviewed_at, r.edit_ratio, s.sent_at
+            FROM `{self.t['drafts']}` d
+            LEFT JOIN (SELECT * FROM `{self.t['reviews']}` QUALIFY ROW_NUMBER() OVER (PARTITION BY draft_id ORDER BY reviewed_at) = 1) r
+              USING (draft_id)
+            LEFT JOIN (SELECT draft_id, MIN(sent_at) AS sent_at FROM `{self.t['sends']}` GROUP BY draft_id) s USING (draft_id)"""
+
+    @staticmethod
+    def _draft(r) -> Draft:
+        status = "sent" if r.sent_at else (r.decision or "pending")
+        return Draft(r.draft_id, r.week_start, r.week_end, r.created_at, status, r.draft_md,
+                     items=json.loads(r.items or "[]"), final_md=r.final_md, reviewer=r.reviewer,
+                     reviewed_at=r.reviewed_at, edit_ratio=r.edit_ratio, sent_at=r.sent_at)
+
+    def save(self, d: Draft) -> None:
+        self._insert("drafts", {"draft_id": d.draft_id, "week_start": d.week_start, "week_end": d.week_end,
+                                "created_at": d.created_at, "draft_md": d.draft_md,
+                                "items": json.dumps(d.items, default=str)})
+
+    def get(self, draft_id: str) -> Draft | None:
+        rows = self._q(self._select() + " WHERE d.draft_id = @id", id=draft_id)
+        return self._draft(rows[0]) if rows else None
+
+    def list(self, limit: int = 20) -> list[dict]:
+        rows = self._q(self._select() + " ORDER BY d.created_at DESC LIMIT @n", n=limit)
+        return [{k: getattr(d, k) for k in ("draft_id", "week_start", "week_end", "created_at", "status", "reviewer",
+                                             "edit_ratio")} for d in map(self._draft, rows)]
+
+    def review(self, draft_id: str, approve: bool, reviewer: str, final_md: str | None = None) -> Draft:
+        d = self.get(draft_id)
+        if d is None:
+            raise KeyError(draft_id)
+        if d.status != "pending":
+            raise ValueError(f"draft is {d.status}, not pending")
+        final = (final_md if final_md is not None else d.draft_md) if approve else None
+        ratio = _edit_ratio(d.draft_md, final) if approve else None
+        self._insert("reviews", {"draft_id": draft_id, "reviewed_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                                 "reviewer": reviewer, "decision": "approved" if approve else "rejected",
+                                 "final_md": final, "edit_ratio": ratio})
+        return self.get(draft_id)
+
+    def send(self, draft_id: str) -> str:
+        """The only path out. Refuses anything a human has not approved. In the cloud, 'sending'
+        records the release; wiring it to email/Slack is a deliberate next step."""
+        d = self.get(draft_id)
+        if d is None:
+            raise KeyError(draft_id)
+        if d.status != "approved":
+            raise PermissionError(f"draft {draft_id} is {d.status}; only approved drafts can be sent")
+        self._insert("sends", {"draft_id": draft_id, "sent_at": datetime.now(UTC).isoformat(timespec="seconds")})
+        return f"bigquery:{self.t['sends']}"
+
+    def edit_stats(self) -> dict:
+        r = self._q(f"SELECT COUNT(*) n, AVG(edit_ratio) avg, COUNTIF(edit_ratio = 0) unchanged FROM `{self.t['reviews']}` "
+                    "WHERE decision = 'approved'")[0]
+        return {"reviewed": r.n, "mean_edit_ratio": r.avg, "approved_unchanged": r.unchanged}

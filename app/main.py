@@ -97,10 +97,12 @@ def create_app(assistant: Assistant | None = None) -> FastAPI:
     def drafts():
         a: Assistant = state["assistant"]
         if "drafts" not in state:
-            from agent.weekly import DraftStore, WeeklyAgent
+            from agent.weekly import BigQueryDraftStore, DraftStore, WeeklyAgent
 
+            st = a.settings
             state["agent"] = WeeklyAgent(a.executor, a.catalog.allowed_views, a.llm)
-            state["drafts"] = DraftStore(a.settings.agent_db_path, a.settings.outbox_path)
+            state["drafts"] = (BigQueryDraftStore(st.gcp_project, st.logs_dataset, st.bq_location)
+                               if st.warehouse_kind == "bigquery" else DraftStore(st.agent_db_path, st.outbox_path))
         return state["agent"], state["drafts"]
 
     @app.post("/agent/weekly")
@@ -114,6 +116,11 @@ def create_app(assistant: Assistant | None = None) -> FastAPI:
             raise HTTPException(400, str(e)) from e
         store.save(d)
         return {"draft_id": d.draft_id, "status": d.status, "items": len(d.items), "draft_md": d.draft_md}
+
+    @app.get("/agent/drafts")
+    def list_drafts():
+        store = drafts()[1]
+        return {"drafts": store.list(), "edit_stats": store.edit_stats()}
 
     @app.get("/agent/drafts/{draft_id}")
     def get_draft(draft_id: str):
@@ -138,6 +145,10 @@ def create_app(assistant: Assistant | None = None) -> FastAPI:
             raise HTTPException(409, str(e)) from e
         except ValueError as e:
             raise HTTPException(409, str(e)) from e
+
+    @app.get("/review", include_in_schema=False)
+    def review_page():
+        return FileResponse(Path(__file__).with_name("static") / "review.html")
 
     @app.get("/health")
     def health():
