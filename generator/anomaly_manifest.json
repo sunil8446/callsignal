@@ -1,0 +1,88 @@
+{
+  "description": "Planted anomalies and their true drivers. Ground truth for the root-cause eval.",
+  "generator_epoch": "2026-08-03",
+  "anomalies": [
+    {
+      "id": "A1_billing_volume_spike",
+      "type": "volume_spike",
+      "metric": "offered_contacts",
+      "date": "2026-09-17",
+      "window": {
+        "start": "08:00",
+        "end": "20:00"
+      },
+      "scope": {
+        "queue": "Billing"
+      },
+      "true_driver": {
+        "dimension": "call_reason",
+        "value": "Unexpected charge"
+      },
+      "mechanism": "Extra 'Unexpected charge' calls equal to 60% of normal Billing volume (a statement error).",
+      "params": {
+        "extra_volume_fraction": 0.6
+      },
+      "question": "Why did Billing call volume spike on 2026-09-17?"
+    },
+    {
+      "id": "A2_pharmacy_aht_prior_auth",
+      "type": "rate_increase",
+      "metric": "aht",
+      "date": "2026-10-06",
+      "window": {
+        "start": "14:00",
+        "end": "16:00"
+      },
+      "scope": {
+        "queue": "Pharmacy"
+      },
+      "true_driver": {
+        "dimension": "call_reason",
+        "value": "Prior authorization"
+      },
+      "mechanism": "Talk and hold time for 'Prior authorization' calls roughly doubled (a payer portal outage); other reasons unchanged.",
+      "params": {
+        "talk_mult": 2.1,
+        "hold_mult": 2.0,
+        "hold_prob": 0.7
+      },
+      "question": "Why did Pharmacy AHT rise on 2026-10-06 between 2 and 4 PM?"
+    },
+    {
+      "id": "A3_orlando_adherence_drop",
+      "type": "rate_decrease",
+      "metric": "schedule_adherence",
+      "date_range": [
+        "2026-10-19",
+        "2026-10-23"
+      ],
+      "scope": {},
+      "true_driver": {
+        "dimension": "site",
+        "value": "Orlando"
+      },
+      "mechanism": "Orlando agents' adherence fell from ~93% to ~74% (a site-level system issue forcing unplanned aux time).",
+      "params": {
+        "adherence_mean": 0.74
+      },
+      "question": "Why did schedule adherence drop the week of 2026-10-19?"
+    },
+    {
+      "id": "A4_labor_day_forecast_miss",
+      "type": "forecast_miss",
+      "metric": "forecast_accuracy",
+      "date": "2026-09-07",
+      "scope": {},
+      "true_driver": {
+        "dimension": "date",
+        "value": "2026-09-07",
+        "label": "Labor Day holiday missing from forecast calendar"
+      },
+      "mechanism": "Actual volume across all queues was ~45% of a normal Monday; the forecast assumed a normal Monday.",
+      "params": {
+        "volume_mult": 0.45
+      },
+      "question": "Why was forecast accuracy so poor on 2026-09-07?"
+    }
+  ]
+}

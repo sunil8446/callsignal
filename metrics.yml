@@ -1,0 +1,149 @@
+# CallSignal metric catalog
+#
+# The single source of truth for every metric the assistant can answer.
+# The LLM receives this file (not raw table schemas) as its context, and the
+# governed views in dbt/models/governed implement exactly these formulas.
+# A metric that is not in this file cannot be asked about.
+#
+# Conventions used throughout
+#   - Interaction: one customer contact. A transferred call has several
+#     segments (one per queue/agent leg) but is ONE interaction.
+#   - Entry queue: the queue of the interaction's first segment. All queue-level
+#     metrics attribute the interaction to its entry queue, so a transfer never
+#     double-counts volume or handle time.
+#   - Interval: 30-minute bucket keyed by the interaction's first-segment start_ts,
+#     in the contact center's local time (America/New_York). Hours: 08:00-20:00.
+#   - Short abandon: a call abandoned in under 5 seconds of wait. Treated as a
+#     misdial/ghost call and excluded from offered volume for SL and abandonment.
+
+version: 1
+service_level_threshold_seconds: 20
+short_abandon_threshold_seconds: 5
+
+base_measures:
+  offered_contacts:
+    label: Offered contacts
+    definition: Interactions that entered a queue, excluding short abandons.
+    formula: COUNT(DISTINCT interaction_id) WHERE NOT (abandoned AND wait_seconds < 5)
+    unit: count
+    grain: interaction
+    owner: workforce-management
+
+  handled_contacts:
+    label: Handled contacts
+    definition: Interactions answered by an agent in the entry queue (first segment answered).
+    formula: COUNT(DISTINCT interaction_id) WHERE NOT abandoned
+    unit: count
+    grain: interaction
+    owner: workforce-management
+
+metrics:
+  aht:
+    label: Average handle time (AHT)
+    definition: >
+      Average agent time spent per handled interaction, including talk, hold and
+      after-call work (ACW). Handle time from every segment of a transferred call
+      is summed into the one interaction, so transfers count once in the
+      denominator and the full customer effort counts in the numerator.
+    formula: SUM(talk_seconds + hold_seconds + acw_seconds) / handled_contacts
+    components:
+      talk_seconds: end_ts - answer_ts - hold_seconds, per answered segment
+      hold_seconds: time on hold within the connected portion of a segment
+      acw_seconds: after-call work recorded by the agent after the segment ends
+    unit: seconds
+    direction: lower_is_better   # context-dependent; never interpret alone
+    grain: interaction
+    dimensions: [date, interval, queue, call_reason, site, tenure_band, agent_id]
+    attribution: >
+      queue = entry queue; site / tenure_band / agent_id = agent who answered the
+      first segment; call_reason = reason captured on the interaction.
+    owner: workforce-management
+    governed_views: [gov_queue_daily, gov_queue_interval, gov_agent_daily]
+
+  service_level:
+    label: Service level (SL)
+    definition: >
+      Share of offered contacts answered within the 20-second threshold
+      (an "80/20" target means SL >= 0.80). Short abandons are excluded from the
+      denominator; abandons after 5 seconds count against SL.
+    formula: COUNT(handled AND wait_seconds <= 20) / offered_contacts
+    unit: ratio
+    range: [0, 1]
+    target: 0.80
+    direction: higher_is_better
+    grain: interaction
+    dimensions: [date, interval, queue, call_reason]
+    attribution: Entry queue and first-segment wait only.
+    owner: workforce-management
+    governed_views: [gov_queue_daily, gov_queue_interval]
+
+  asa:
+    label: Average speed of answer (ASA)
+    definition: Average wait in the entry queue before an agent answered, over handled contacts only.
+    formula: SUM(answer_ts - start_ts of first segment) / handled_contacts
+    unit: seconds
+    direction: lower_is_better
+    grain: interaction
+    dimensions: [date, interval, queue, call_reason]
+    attribution: >
+      Entry queue and first segment only. Wait after a transfer is not included
+      (it is a separate, not-yet-cataloged metric).
+    owner: workforce-management
+    governed_views: [gov_queue_daily, gov_queue_interval]
+
+  abandonment_rate:
+    label: Abandonment rate
+    definition: Share of offered contacts where the customer hung up before being answered. Short abandons are excluded from both numerator and denominator.
+    formula: COUNT(abandoned AND wait_seconds >= 5) / offered_contacts
+    unit: ratio
+    range: [0, 1]
+    direction: lower_is_better
+    grain: interaction
+    dimensions: [date, interval, queue, call_reason]
+    owner: workforce-management
+    governed_views: [gov_queue_daily, gov_queue_interval]
+
+  schedule_adherence:
+    label: Schedule adherence
+    definition: >
+      Share of scheduled time an agent spent in the state they were scheduled for
+      (available, break, lunch, meeting, training). Only scheduled intervals count;
+      an absent agent contributes scheduled seconds with zero adherent seconds.
+    formula: SUM(seconds_in_scheduled_state) / SUM(scheduled_seconds)
+    unit: ratio
+    range: [0, 1]
+    target: 0.90
+    direction: higher_is_better
+    grain: agent x 30-minute interval
+    dimensions: [date, interval, agent_id, site, tenure_band, primary_queue]
+    owner: workforce-management
+    governed_views: [gov_agent_daily]
+
+  forecast_accuracy:
+    label: Forecast accuracy (volume)
+    definition: >
+      1 minus the weighted absolute percentage error (WAPE) between forecast and
+      actual offered contacts, computed at queue x interval grain and then
+      aggregated. Aggregating absolute errors (not net errors) prevents over- and
+      under-forecast intervals from cancelling out.
+    formula: 1 - SUM(ABS(actual_offered - forecast_offered)) / SUM(actual_offered)
+    unit: ratio
+    range: [-inf, 1]   # can go negative when error exceeds actual volume
+    direction: higher_is_better
+    grain: queue x 30-minute interval
+    dimensions: [date, interval, queue]
+    notes: >
+      forecast_bias = SUM(forecast - actual) / SUM(actual) is reported alongside
+      so the direction of a miss is visible.
+    owner: workforce-management
+    governed_views: [gov_queue_daily, gov_queue_interval]
+
+dimensions:
+  date:            { description: Local calendar date of the interaction's first-segment start }
+  interval:        { description: 30-minute interval start time (HH:MM), 08:00 to 19:30 }
+  queue:           { values: [Pharmacy, Billing, Claims, Enrollment, Benefits, Technical Support] }
+  call_reason:     { description: Reason code captured on the interaction; values depend on queue }
+  site:            { values: [Phoenix, Pittsburgh, Orlando] }
+  tenure_band:     { values: ["0-6 months", "6-24 months", "24+ months"], description: Agent tenure on the interaction date }
+  agent_id:        { description: Agent identifier, e.g. A0042 }
+  primary_queue:   { description: The agent's primary skill queue }

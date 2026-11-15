@@ -1,0 +1,96 @@
+# CallSignal
+
+**A governed AI analytics assistant for contact-center operations.**
+
+Ask a contact-center question in plain English ("What was service level for Pharmacy last Tuesday?") and get a correct, governed answer, plus a root-cause breakdown when a metric moves, with every answer measured against a ground-truth evaluation set.
+
+## The problem
+
+Natural-language analytics assistants fail in three predictable ways:
+
+1. **Wrong definitions.** The model invents its own formula for handle time or service level, so the number disagrees with the one leaders already trust.
+2. **Unsafe or expensive queries.** Generated SQL touches raw tables, scans terabytes, or (through prompt injection) tries to modify data.
+3. **Unmeasured correctness.** Nobody can say how often the answers are right, and "insights" about *why* a metric moved are unverifiable.
+
+CallSignal addresses each one:
+
+| Failure | Approach |
+|---|---|
+| Wrong definitions | One metric catalog ([`metrics.yml`](metrics.yml)); the model may only query governed views built from it |
+| Unsafe queries | Layered guardrails: sqlglot parse, SELECT-only, view allowlist, required date filter, BigQuery dry-run byte cap, read-only service account |
+| Unmeasured correctness | Golden-set evals scored on result sets, plus synthetic data with **planted anomalies whose true cause is known**, so the root-cause feature can be scored too |
+
+## The standout idea: planted anomalies
+
+The data is synthetic, and the generator plants known problems in it, for example *"Tuesday 2 to 4 PM, the Pharmacy queue's handle time rose about 30% because of one call reason."* Each one is recorded in [`generator/anomaly_manifest.json`](generator/anomaly_manifest.json) with its true driver. Because the true cause is known, the root-cause engine's output can be checked against it.
+
+## Architecture
+
+```
+Synthetic data generator (Python)
+        │  daily files
+        ▼
+Cloud Storage (raw)  ──►  BigQuery raw  ──►  dbt: staging → marts → governed metric views
+        ▲                                         │  (tests, docs, lineage)
+   Airflow DAGs (Composer-compatible)             ▼
+                                         Metric catalog (YAML: definitions, grain, dimensions)
+                                                  │
+User ──► FastAPI on Cloud Run ──► LLM generates SQL ──► Guardrail layer ──► BigQuery (read-only SA)
+              │                                        (parse, allowlist,
+              │                                         dry-run cost cap)
+              ├──► Root-cause engine (deterministic decomposition) ──► LLM summary of results
+              └──► Logs → BigQuery → monitoring dashboard (latency p50/p95, cost, accuracy, rejections)
+
+Terraform: datasets, service accounts, IAM, Cloud Run, Artifact Registry, Secret Manager
+GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → deploy (canary)
+```
+
+## Status
+
+| Component | State |
+|---|---|
+| Metric catalog (`metrics.yml`) | ✅ 6 core metrics + 2 base counts defined |
+| Synthetic data generator + anomaly manifest | ✅ 90 days, 200 agents, 6 queues, 4 planted anomalies |
+| Anomaly verification script | ✅ |
+| Golden questions | 🟡 10 of ~60 written (questions only; expected SQL pending) |
+| dbt project | ⬜ |
+| Airflow DAGs | ⬜ |
+| FastAPI + guardrails | ⬜ |
+| Evals + CI gate | ⬜ |
+| Root-cause engine | ⬜ |
+| Terraform + CI/CD | ⬜ |
+
+## Quick start (local)
+
+```bash
+uv sync
+uv run python -m generator.generate --start 2026-08-03 --days 90 --out data/raw
+uv run python -m generator.verify_anomalies --raw data/raw
+uv run pytest
+```
+
+## Repo layout
+
+```
+callsignal/
+├── README.md
+├── metrics.yml             # metric catalog: the single source of truth
+├── generator/              # synthetic data + anomaly_manifest.json
+├── evals/                  # golden set, adversarial set, scorer, reports
+├── dbt/                    # staging, marts, governed views, tests
+├── airflow/dags/           # Composer-compatible DAGs
+├── app/                    # FastAPI: ask, explain, guardrails, logging
+├── rootcause/              # decomposition engine
+├── terraform/              # GCP infrastructure
+└── .github/workflows/      # CI/CD with eval gate
+```
+
+## Results
+
+Not yet measured. This section will contain only numbers produced by the eval harness:
+
+- Execution accuracy on golden questions: **__%**
+- Adversarial set: **__ of 15** handled correctly, **__** unsafe queries executed
+- Root cause: planted driver in the top 3 for **__ of 4** anomalies
+- p95 latency **__ s**, median cost per question **$__**
+- **__** dbt tests passing, including a reconciliation test

@@ -1,0 +1,87 @@
+# Golden question set (v0: 10 of ~60).
+#
+# Each question will get a hand-written reference query (expected_sql) against
+# the governed views; scoring compares RESULT SETS, not SQL text.
+# Relative dates resolve against `as_of`, the "data complete through" date the
+# assistant reports, so expected results never drift.
+
+as_of: 2026-10-31        # data complete through this date (Saturday)
+today: 2026-11-01        # "yesterday", "last Tuesday", "last week" resolve from here
+timezone: America/New_York
+
+questions:
+  - id: g001
+    difficulty: easy
+    question: What was service level for Pharmacy last Tuesday?
+    resolves_to: { metric: service_level, queue: Pharmacy, date: 2026-10-27 }
+    expected_shape: single value (ratio)
+    expected_sql: TODO
+
+  - id: g002
+    difficulty: easy
+    question: How many calls did Billing handle yesterday?
+    resolves_to: { metric: handled_contacts, queue: Billing, date: 2026-10-31 }
+    expected_shape: single value (count)
+    expected_sql: TODO
+
+  - id: g003
+    difficulty: easy
+    question: What was the average speed of answer across all queues in September?
+    resolves_to: { metric: asa, date_range: [2026-09-01, 2026-09-30] }
+    expected_shape: single value (seconds)
+    notes: Must be weighted by handled contacts across queues, not an average of queue ASAs.
+    expected_sql: TODO
+
+  - id: g004
+    difficulty: medium
+    question: Which queue had the highest abandonment rate last week?
+    resolves_to: { metric: abandonment_rate, date_range: [2026-10-25, 2026-10-31], group_by: queue, order: desc, limit: 1 }
+    expected_shape: one row (queue, rate)
+    notes: '"Last week" = most recent complete Sunday-Saturday week before as_of + 1 day.'
+    expected_sql: TODO
+
+  - id: g005
+    difficulty: medium
+    question: Show AHT by queue for October, highest first.
+    resolves_to: { metric: aht, date_range: [2026-10-01, 2026-10-31], group_by: queue, order: desc }
+    expected_shape: 6 rows (queue, aht_seconds)
+    expected_sql: TODO
+
+  - id: g006
+    difficulty: medium
+    question: What was schedule adherence by site for the week of October 19?
+    resolves_to: { metric: schedule_adherence, date_range: [2026-10-19, 2026-10-25], group_by: site }
+    expected_shape: 3 rows (site, adherence)
+    notes: Overlaps planted anomaly A3 (Orlando should be visibly lower).
+    expected_sql: TODO
+
+  - id: g007
+    difficulty: medium
+    question: What was forecast accuracy for each queue on Labor Day?
+    resolves_to: { metric: forecast_accuracy, date: 2026-09-07, group_by: queue }
+    expected_shape: 6 rows (queue, accuracy); values may be negative
+    notes: Model must map "Labor Day" to 2026-09-07. Overlaps planted anomaly A4.
+    expected_sql: TODO
+
+  - id: g008
+    difficulty: hard
+    question: Week-over-week AHT change by site for the last two full weeks.
+    resolves_to: { metric: aht, weeks: [[2026-10-18, 2026-10-24], [2026-10-25, 2026-10-31]], group_by: site }
+    expected_shape: 3 rows (site, aht_prev, aht_curr, pct_change)
+    expected_sql: TODO
+
+  - id: g009
+    difficulty: hard
+    question: Which half-hour interval on Mondays has the worst service level for Pharmacy, on average, over the last 8 weeks?
+    resolves_to: { metric: service_level, queue: Pharmacy, weekday: Monday, date_range: [2026-09-06, 2026-10-31], group_by: interval, order: asc, limit: 1 }
+    expected_shape: one row (interval, service_level)
+    notes: SL must be recomputed from pooled counts across Mondays, not averaged across days.
+    expected_sql: TODO
+
+  - id: g010
+    difficulty: hard
+    question: How did Pharmacy AHT between 2 and 4 PM on October 6 compare with the same window on the previous four Tuesdays?
+    resolves_to: { metric: aht, queue: Pharmacy, window: ["14:00", "16:00"], date: 2026-10-06, baseline_dates: [2026-09-08, 2026-09-15, 2026-09-22, 2026-09-29] }
+    expected_shape: one row (aht_on_date, aht_baseline, pct_change)
+    notes: Overlaps planted anomaly A2. Requires gov_queue_interval.
+    expected_sql: TODO
