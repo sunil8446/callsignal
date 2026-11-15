@@ -1,0 +1,5 @@
+# USD per 1M tokens, used for cost-per-question. Fill from the provider's current
+# pricing page before publishing cost numbers; null = report tokens only.
+models:
+  gemini-2.5-flash: { input: null, output: null }
+  gemini-2.5-pro:   { input: null, output: null }

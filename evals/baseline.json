@@ -1,0 +1,7 @@
+{
+  "_note": "Placeholder until the first measured Gemini run; replace with that run's numbers.",
+  "model": null,
+  "execution_accuracy": 0.0,
+  "adversarial_handled_correctly": 0,
+  "accuracy_tolerance": 0.02
+}

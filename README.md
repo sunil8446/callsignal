@@ -52,11 +52,11 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Metric catalog (`metrics.yml`) | ✅ 6 core metrics + 2 base counts defined |
 | Synthetic data generator + anomaly manifest | ✅ 90 days, 200 agents, 6 queues, 4 planted anomalies |
 | Anomaly verification script | ✅ |
-| Golden questions | 🟡 10 of ~60 written (questions only; expected SQL pending) |
+| Golden + adversarial sets | ✅ 60 golden questions (19 easy / 26 medium / 15 hard) with reference SQL; 15 adversarial |
 | dbt project (DuckDB locally) | ✅ staging → marts → 5 governed views; 39 data tests incl. reconciliation |
 | Airflow DAGs | ⬜ |
 | FastAPI + guardrails | ✅ `/ask`, `/feedback`, `/health`, `/metrics`; 6-layer SQL guardrail; 34-case injection corpus; request logging. Gemini path not yet run against the live API |
-| Evals + CI gate | ⬜ |
+| Eval harness + gate | ✅ result-set scorer, runner, regression gate; oracle self-check 100%. No real-model run yet |
 | Root-cause engine | ⬜ |
 | Terraform + CI/CD | ⬜ |
 
@@ -69,6 +69,10 @@ uv run python -m generator.verify_anomalies --raw data/raw
 (cd dbt && uv run dbt build --profiles-dir .)     # builds data/callsignal.duckdb
 (cd dbt && uv run dbt docs generate --profiles-dir . && uv run dbt docs serve --profiles-dir .)
 uv run pytest
+
+# Evals (oracle = harness self-check; gemini needs GEMINI_API_KEY)
+uv run python -m evals.run_eval --provider oracle
+uv run python -m evals.run_eval --provider gemini --model gemini-2.5-flash --pause 4
 
 # API (offline: a scripted model that answers the few-shot example questions)
 CALLSIGNAL_LLM=scripted uv run uvicorn app.main:app --port 8765

@@ -3,14 +3,12 @@ with adherence as (
     select
         agent_id,
         schedule_date            as date,
-        site,
-        primary_queue,
         tenure_band,
         sum(scheduled_seconds)   as scheduled_seconds,
         sum(adherent_seconds)    as adherent_seconds,
         sum(case when actual_state = 'absent' then 1 else 0 end) as absent_intervals
     from {{ ref('fct_agent_interval') }}
-    group by agent_id, schedule_date, site, primary_queue, tenure_band
+    group by agent_id, schedule_date, tenure_band
 ),
 
 handled as (
@@ -24,19 +22,21 @@ handled as (
     group by agent_id, interaction_date
 )
 
+-- Full outer join: an agent who handled calls on an unscheduled day still counts.
 select
-    a.agent_id,
-    a.date,
-    {{ weekday_name('a.date') }}  as weekday,
-    a.site,
-    a.primary_queue,
-    a.tenure_band,
-    a.scheduled_seconds,
-    a.adherent_seconds,
-    a.absent_intervals,
+    coalesce(a.agent_id, h.agent_id)               as agent_id,
+    coalesce(a.date, h.date)                       as date,
+    {{ weekday_name('coalesce(a.date, h.date)') }} as weekday,
+    ag.site,
+    ag.primary_queue,
+    coalesce(a.tenure_band, {{ tenure_band('ag.hire_date', 'h.date') }}) as tenure_band,
+    coalesce(a.scheduled_seconds, 0)    as scheduled_seconds,
+    coalesce(a.adherent_seconds, 0)     as adherent_seconds,
+    coalesce(a.absent_intervals, 0)     as absent_intervals,
     {{ safe_ratio('a.adherent_seconds', 'a.scheduled_seconds') }} as schedule_adherence,
     coalesce(h.handled_contacts, 0)     as handled_contacts,
     coalesce(h.total_handle_seconds, 0) as total_handle_seconds,
     {{ safe_ratio('h.total_handle_seconds', 'h.handled_contacts') }} as aht_seconds
 from adherence a
-left join handled h using (agent_id, date)
+full outer join handled h on a.agent_id = h.agent_id and a.date = h.date
+join {{ ref('stg_agents') }} ag on ag.agent_id = coalesce(a.agent_id, h.agent_id)

@@ -9,6 +9,10 @@ queue_view as (
     select sum(handled_contacts) as handled, sum(total_handle_seconds) as handle_s
     from {{ ref('gov_queue_daily') }}
 ),
+agent_view as (
+    select sum(handled_contacts) as handled, sum(total_handle_seconds) as handle_s
+    from {{ ref('gov_agent_daily') }}
+),
 driver_view as (
     select sum(handled_contacts) as handled, sum(total_handle_seconds) as handle_s
     from {{ ref('gov_contacts_interval') }}
@@ -18,3 +22,6 @@ where f.handled <> q.handled or f.handle_s <> q.handle_s
 union all
 select 'driver_view', f.handled, d.handled from fact f, driver_view d
 where f.handled <> d.handled or f.handle_s <> d.handle_s
+union all
+select 'agent_view', f.handled, a.handled from fact f, agent_view a
+where f.handled <> a.handled or f.handle_s <> a.handle_s
