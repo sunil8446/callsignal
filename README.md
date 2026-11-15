@@ -194,7 +194,7 @@ By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). M
 ### Pipeline and tests
 
 - dbt: 14 models, **39 data tests** passing, incl. 3 reconciliation tests
-- 182 pytest tests passing locally and in GitHub Actions; guardrails block 34 of 34 malicious-SQL cases
+- 190 pytest tests passing locally and in GitHub Actions; guardrails block 34 of 34 malicious-SQL cases
 
 ### Google Cloud deployment (free trial, project `callsignal-261115-sc`)
 
