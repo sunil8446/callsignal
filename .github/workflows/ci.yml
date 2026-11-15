@@ -34,6 +34,8 @@ jobs:
         run: uv run pytest -q
       - name: Root-cause eval (deterministic engine)
         run: uv run python -m evals.run_rootcause_eval
+      - name: Weekly agent eval (planted anomalies surfaced, human-approval flow)
+        run: uv run python -m evals.run_agent_eval
       - name: Eval harness self-check (oracle must score 100%)
         run: |
           uv run python -m evals.run_eval --provider oracle --out evals/reports/ci

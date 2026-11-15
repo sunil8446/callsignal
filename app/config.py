@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class Settings:
     warehouse_path: Path = field(default_factory=lambda: Path(os.getenv("CALLSIGNAL_WAREHOUSE", ROOT / "data" / "callsignal.duckdb")))
     log_db_path: Path = field(default_factory=lambda: Path(os.getenv("CALLSIGNAL_LOG_DB", ROOT / "data" / "assistant_logs.duckdb")))
+    agent_db_path: Path = field(default_factory=lambda: Path(os.getenv("CALLSIGNAL_AGENT_DB", ROOT / "data" / "agent.duckdb")))
+    outbox_path: Path = field(default_factory=lambda: Path(os.getenv("CALLSIGNAL_OUTBOX", ROOT / "data" / "outbox")))
     metrics_path: Path = ROOT / "metrics.yml"
     governed_yml: Path = ROOT / "dbt" / "models" / "governed" / "_governed.yml"
     examples_path: Path = ROOT / "app" / "examples.yml"

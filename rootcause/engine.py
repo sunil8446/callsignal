@@ -129,8 +129,19 @@ class ExplainResult:
         return asdict(self)
 
 
+def same_weekday_baseline(d: date, weeks: int = 4) -> list[date]:
+    """The previous `weeks` same weekdays, skipping holidays (going further back to keep `weeks` days)."""
+    out, w = [], 1
+    while len(out) < weeks and w <= weeks + 4:
+        x = d - timedelta(weeks=w)
+        if x not in US_HOLIDAYS:
+            out.append(x)
+        w += 1
+    return out
+
+
 def default_baseline(dates: list[date], weeks: int = 4) -> list[date]:
-    return sorted({d - timedelta(weeks=w) for d in dates for w in range(1, weeks + 1)} - set(dates))
+    return sorted({x for d in dates for x in same_weekday_baseline(d, weeks)} - set(dates))
 
 
 def _lit(d: date) -> str:

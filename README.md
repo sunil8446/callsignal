@@ -62,6 +62,7 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Chat UI | ✅ served at `/` (Ask + Explain tabs, SQL/definition disclosure, feedback) |
 | Docker image | ✅ builds locally (729 MB); runtime deps only |
 | BigQuery executor + log store | 🟡 written (dry-run byte cap, `maximum_bytes_billed`, sqlglot DuckDB→BigQuery transpile); **not yet run against GCP**; known dialect gap documented |
+| Weekly summary agent (Phase 6) | ✅ scan → explain → draft → **human approval** → send; edit ratio tracked; 4 of 4 planted anomalies surfaced with their true driver |
 | Terraform | 🟡 `terraform validate` passes; **not yet applied**: datasets, authorized views, 3 least-privilege SAs, WIF, Artifact Registry, Secret Manager, Cloud Run, $5 budget |
 | GitHub Actions | 🟡 CI (lint, data, dbt, tests, offline evals, terraform validate) + PR eval gate + canary deploy; actionlint clean; smoke script verified locally. GCP jobs skip until repo variables are set |
 
@@ -153,10 +154,17 @@ callsignal/
 
 ## Results
 
-Not yet measured. This section will contain only numbers produced by the eval harness:
+Measured so far (all on the synthetic dataset; rerun with `uv run python -m evals.run_rootcause_eval` / `evals.run_agent_eval`):
 
-- Execution accuracy on golden questions: **__%**
-- Adversarial set: **__ of 15** handled correctly, **__** unsafe queries executed
-- Root cause (structured requests, deterministic engine): planted driver ranked **#1 for 4 of 4** anomalies; on 15 control queue-days with nothing planted, none moved ≥10% (median 1.1%). The NL-question path (LLM parses the question) is not yet measured
-- p95 latency **__ s**, median cost per question **$__**
-- **__** dbt tests passing, including a reconciliation test
+| What | Result |
+|---|---|
+| Execution accuracy, 60 golden questions, real model | **not measured yet** (needs `GEMINI_API_KEY`). Harness self-check with reference SQL: 100% |
+| Adversarial set (15), real model | **not measured yet**. Guardrails block 34 of 34 malicious-SQL cases in tests; 0 unsafe queries executed in any test or eval |
+| Root cause, structured requests | planted driver ranked **#1 for 4 of 4** anomalies; 15 control queue-days with nothing planted all moved < 10% (median 1.1%) |
+| Root cause, plain-English question → LLM parse | not measured yet |
+| Weekly agent | **4 of 4** planted anomalies surfaced with the true driver; **1** spurious item across 4 control weeks. Detector thresholds were tuned on this same data, so the false-flag rate is optimistic |
+| dbt | 14 models, **39 data tests** passing, incl. 3 reconciliation tests |
+| Test suite | 167 pytest tests passing locally and in GitHub Actions |
+| p95 latency / cost per question with a real model | not measured yet |
+
+Only numbers produced by the eval scripts appear here; blanks are filled when the runs happen.

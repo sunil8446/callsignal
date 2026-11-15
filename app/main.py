@@ -36,6 +36,15 @@ class ExplainBody(BaseModel):
     dimensions: list[str] | None = None
 
 
+class WeeklyBody(BaseModel):
+    week_start: str = Field(description="Sunday, YYYY-MM-DD")
+
+
+class ReviewBody(BaseModel):
+    reviewer: str = Field(min_length=1, max_length=128)
+    final_md: str | None = Field(default=None, max_length=50_000)
+
+
 def make_llm(settings: Settings) -> LLMProvider:
     if settings.llm_provider == "gemini":
         return GeminiProvider(settings.gemini_model)
@@ -83,6 +92,52 @@ def create_app(assistant: Assistant | None = None) -> FastAPI:
     @app.get("/", include_in_schema=False)
     def index():
         return FileResponse(Path(__file__).with_name("static") / "index.html")
+
+    # ---------------------------------------------------------------- weekly agent (human in the loop)
+    def drafts():
+        a: Assistant = state["assistant"]
+        if "drafts" not in state:
+            from agent.weekly import DraftStore, WeeklyAgent
+
+            state["agent"] = WeeklyAgent(a.executor, a.catalog.allowed_views, a.llm)
+            state["drafts"] = DraftStore(a.settings.agent_db_path, a.settings.outbox_path)
+        return state["agent"], state["drafts"]
+
+    @app.post("/agent/weekly")
+    def weekly_draft(req: WeeklyBody):
+        from datetime import date
+
+        agent, store = drafts()
+        try:
+            d = agent.draft(date.fromisoformat(req.week_start), state["assistant"].dates()[1])
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        store.save(d)
+        return {"draft_id": d.draft_id, "status": d.status, "items": len(d.items), "draft_md": d.draft_md}
+
+    @app.get("/agent/drafts/{draft_id}")
+    def get_draft(draft_id: str):
+        d = drafts()[1].get(draft_id)
+        if d is None:
+            raise HTTPException(404, "unknown draft")
+        return d
+
+    @app.post("/agent/drafts/{draft_id}/{action}")
+    def review_draft(draft_id: str, action: Literal["approve", "reject", "send"], req: ReviewBody | None = None):
+        store = drafts()[1]
+        try:
+            if action == "send":
+                return {"sent_to": str(store.send(draft_id))}
+            if req is None:
+                raise HTTPException(422, "reviewer is required")
+            d = store.review(draft_id, action == "approve", req.reviewer, req.final_md)
+            return {"draft_id": d.draft_id, "status": d.status, "edit_ratio": d.edit_ratio}
+        except KeyError as e:
+            raise HTTPException(404, "unknown draft") from e
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
 
     @app.get("/health")
     def health():
