@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from app.config import Settings
-from app.llm import GeminiProvider, LLMProvider, ScriptedProvider
+from app.llm import GeminiProvider, LLMProvider
 from app.prompt import load_examples
 from app.service import Assistant
 
@@ -39,8 +40,10 @@ def make_llm(settings: Settings) -> LLMProvider:
     if settings.llm_provider == "gemini":
         return GeminiProvider(settings.gemini_model)
     if settings.llm_provider == "scripted":
-        # Offline demo: answers exactly the few-shot example questions.
-        return ScriptedProvider({e["question"]: e for e in load_examples(settings.examples_path)})
+        # Offline demo, no API key: replays reference answers for the example, golden,
+        # adversarial and planted-anomaly questions. Not a model; never used for reported numbers.
+        from evals.providers import DemoProvider
+        return DemoProvider(load_examples(settings.examples_path))
     raise RuntimeError(f"unknown CALLSIGNAL_LLM={settings.llm_provider}")
 
 
@@ -76,6 +79,10 @@ def create_app(assistant: Assistant | None = None) -> FastAPI:
         params = None if req.metric is None else req.model_dump(exclude={"question"}, exclude_none=True)
         res = state["assistant"].explain(params, req.question, x_user_id)
         return JSONResponse(res.body, status_code=res.http_status)
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(Path(__file__).with_name("static") / "index.html")
 
     @app.get("/health")
     def health():

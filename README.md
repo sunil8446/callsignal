@@ -58,6 +58,7 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | FastAPI + guardrails | ✅ `/ask`, `/feedback`, `/health`, `/metrics`; 6-layer SQL guardrail; 34-case injection corpus; request logging. Gemini path not yet run against the live API |
 | Eval harness + gate | ✅ result-set scorer, runner, regression gate; oracle self-check 100%. No real-model run yet |
 | Root-cause engine + `/explain` | ✅ exact mix/rate decomposition, calendar facts, grounded LLM summaries; planted driver ranked #1 for 4 of 4 anomalies (structured requests) |
+| Chat UI | ✅ served at `/` (Ask + Explain tabs, SQL/definition disclosure, feedback) |
 | Terraform + CI/CD | ⬜ |
 
 ## Quick start (local)
@@ -74,7 +75,8 @@ uv run pytest
 uv run python -m evals.run_eval --provider oracle
 uv run python -m evals.run_eval --provider gemini --model gemini-2.5-flash --pause 4
 
-# API (offline: a scripted model that answers the few-shot example questions)
+# API + chat UI at http://localhost:8765 (offline demo: replays reference answers for the
+# example/golden/adversarial/anomaly questions; not a model)
 CALLSIGNAL_LLM=scripted uv run uvicorn app.main:app --port 8765
 
 # API with Gemini (free key from Google AI Studio; set it in your shell, never commit it)
