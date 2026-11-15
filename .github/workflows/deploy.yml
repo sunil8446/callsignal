@@ -78,13 +78,32 @@ jobs:
       - name: Shift 10% of traffic to canary
         run: gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions "$REV=10" --quiet
 
-      - name: Smoke test canary URL
+      - name: Get service URLs
+        id: urls
         run: |
-          URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format=json \
-            | jq -r '.status.traffic[] | select(.tag == "canary") | .url')
-          BASE=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
-          TOKEN=$(gcloud auth print-identity-token --audiences="$BASE" --include-email)
-          scripts/smoke.sh "$URL" "$TOKEN"
+          DESC=$(gcloud run services describe "$SERVICE" --region "$REGION" --format=json)
+          echo "base=$(echo "$DESC" | jq -r '.status.url')" >> "$GITHUB_OUTPUT"
+          echo "canary=$(echo "$DESC" | jq -r '.status.traffic[] | select(.tag == "canary") | .url')" >> "$GITHUB_OUTPUT"
+
+      # With Workload Identity Federation there is no key file, so `gcloud auth print-identity-token
+      # --audiences` cannot mint a token; the auth action can (iam.serviceAccounts.getOpenIdToken).
+      - name: ID token for the service
+        id: idtoken
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.CI_SERVICE_ACCOUNT }}
+          token_format: id_token
+          id_token_audience: ${{ steps.urls.outputs.base }}
+          id_token_include_email: true
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Smoke test canary URL
+        env:
+          CANARY_URL: ${{ steps.urls.outputs.canary }}
+          ID_TOKEN: ${{ steps.idtoken.outputs.id_token }}
+        run: scripts/smoke.sh "$CANARY_URL" "$ID_TOKEN"
 
       - name: Promote canary to 100%
         run: gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions "$REV=100" --quiet
