@@ -114,6 +114,18 @@ class BigQueryExecutor:
         # DuckDB dayofweek(): Sunday=0. BigQuery DAYOFWEEK: Sunday=1. Keep DuckDB semantics.
         for node in list(tree.find_all(exp.DayOfWeek)):
             node.replace(exp.paren(exp.Sub(this=node.copy(), expression=exp.Literal.number(1))))
+        # BigQuery resolves names inside HAVING to SELECT aliases first; DuckDB to source columns.
+        # `SELECT SUM(x) AS x ... HAVING SUM(x) > 0` is therefore an aggregate of an aggregate in
+        # BigQuery. Qualify aggregated columns in HAVING with their (single) source table.
+        for select in tree.find_all(exp.Select):
+            having = select.args.get("having")
+            sources = [t for t in select.find_all(exp.Table) if t.find_ancestor(exp.Select) is select]
+            if having is None or len(sources) != 1 or select.args.get("joins"):
+                continue
+            qualifier = exp.to_identifier(sources[0].alias_or_name)
+            for col in having.find_all(exp.Column):
+                if not col.table and col.find_ancestor(exp.AggFunc):
+                    col.set("table", qualifier)
         for t in tree.find_all(exp.Table):
             if t.db == "governed":
                 t.set("db", exp.to_identifier(self.dataset))

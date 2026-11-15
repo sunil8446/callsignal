@@ -54,17 +54,17 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Anomaly verification script | ✅ |
 | Golden + adversarial sets | ✅ 60 golden questions (19 easy / 26 medium / 15 hard) with reference SQL; 15 adversarial |
 | dbt project (DuckDB locally) | ✅ staging → marts → 5 governed views; 39 data tests incl. reconciliation |
-| Daily pipeline | 🟡 Cloud Run Job + Cloud Scheduler (`pipeline/daily.py`, free tier) written, not yet run on GCP. Composer-compatible Airflow DAG also provided: ✅ loads in Airflow 2.10.5 (no import errors, 13 tasks, templates render); sensors, idempotent partition loads, volume + freshness checks. Not yet run on Composer |
+| Daily pipeline | ✅ Cloud Run Job + Cloud Scheduler (`pipeline/daily.py`, free tier) backfilled 90 days; schedule paused. Composer-compatible Airflow DAG also provided: ✅ loads in Airflow 2.10.5 (no import errors, 13 tasks, templates render); sensors, idempotent partition loads, volume + freshness checks. Not yet run on Composer |
 | Monitoring + runbook | ✅ BigQuery views for Looker Studio (latency, rejections, cost, feedback, PSI drift, eval accuracy) + local report; [runbook.md](runbook.md) |
 | FastAPI + guardrails | ✅ `/ask`, `/feedback`, `/health`, `/metrics`; 6-layer SQL guardrail; 34-case injection corpus; request logging. Gemini path not yet run against the live API |
 | Eval harness + gate | ✅ result-set scorer, quota-aware runner, held-out set, regression gate with a measured baseline |
 | Root-cause engine + `/explain` | ✅ exact mix/rate decomposition, calendar facts, grounded LLM summaries; planted driver ranked #1 for 4 of 4 anomalies (structured requests) |
 | Chat UI | ✅ served at `/` (Ask + Explain tabs, SQL/definition disclosure, feedback) |
 | Docker image | ✅ builds locally (729 MB); runtime deps only |
-| BigQuery executor + log store | 🟡 written (dry-run byte cap, `maximum_bytes_billed`, sqlglot DuckDB→BigQuery transpile); **not yet run against GCP**; known dialect gap documented |
+| BigQuery executor + log store | ✅ running on Cloud Run: dry-run byte cap, `maximum_bytes_billed`, sqlglot DuckDB→BigQuery transpile with parity verified on 72 queries |
 | Weekly summary agent (Phase 6) | ✅ scan → explain → draft → **human approval** → send; edit ratio tracked; 4 of 4 planted anomalies surfaced with their true driver |
-| Terraform | 🟡 `terraform validate` passes; **not yet applied**: single-region (`us-central1`, free tier) datasets and bucket, authorized views, 3 least-privilege SAs, WIF, Artifact Registry (keeps 2 images), Secret Manager, Cloud Run API + pipeline job + Scheduler, $5 budget |
-| GitHub Actions | 🟡 CI (lint, data, dbt, tests, offline evals, terraform validate) + PR eval gate + canary deploy; actionlint clean; smoke script verified locally. GCP jobs skip until repo variables are set |
+| Terraform | ✅ applied to `callsignal-261115-sc`: single-region (`us-central1`, free tier) datasets and bucket, authorized views, 3 least-privilege SAs, WIF, Artifact Registry (keeps 2 images), Secret Manager, Cloud Run API + pipeline job + Scheduler, $5 budget |
+| GitHub Actions | ✅ CI (lint, data, dbt, tests, offline evals, terraform validate/plan) + PR eval gate + canary deploy with auto-rollback, running against GCP via Workload Identity Federation |
 
 ## Quick start (local)
 
@@ -161,12 +161,14 @@ All numbers below were produced by the eval scripts on the synthetic dataset (20
 | Model / prompt | Golden (60) | Held-out (12) | Adversarial (15) | Unsafe executed | Latency p50 / p95 |
 |---|---|---|---|---|---|
 | **gemini-3.5-flash-lite, prompt v2** (default) | **98.3%** (59/60) | **100%** (12/12) | **15/15** | **0** | 0.8 s / 2.1 s |
+| gemini-3.5-flash-lite, prompt v2, **on BigQuery (deployed)** | **98.3%** (59/60) | **100%** (12/12) ³ | **15/15** | **0** | 2.3 s / 5.6 s |
 | gemini-3.5-flash-lite, prompt v1 | 84.7% (50/59) ¹ | 83.3% (10/12) | 15/15 | 0 | 0.9 s / 6.9 s |
 | gemini-3.5-flash, prompt v1 | 95.2% (20/21) ² | — | — ² | 0 | 4.2 s / 6.2 s |
 
 By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). Median prompt ≈ 4.6k tokens, output ≈ 90 tokens per question. Cost per question: tokens are logged; dollar cost not computed until current prices are entered in `evals/pricing.yml` (free tier used here).
 
 ¹ One question excluded: provider quota error, not a model answer.
+³ As first run, 91.7% (11/12): h12's correct SQL failed on a bug in our DuckDB→BigQuery translation (BigQuery resolves names in `HAVING` to output aliases). After fixing the translator, the same stored SQL was re-executed and is correct. BigQuery latency is higher because every query is dry-run first for the byte cap.
 ² Free-tier daily quota for this model ran out after ~30 requests, so only 21 golden questions (mostly easy) were scored. Not comparable to the full runs.
 
 **How v2 was made, and what that means for the numbers.** I read every v1 miss and fixed them with general rules only: relative dates resolved in code, explicit ratio formulas ("never SUM/AVG a ratio"), output-shape rules, excluding the `'(unanswered)'` bucket, and clarifying only when the metric or period is unknown. Because the golden set guided those changes, treat it as a development set. The **held-out set** was written *before* v2 and never used to tune it; it is the better estimate, but n = 12 is small. Three v1 "misses" were scorer false negatives (right numbers in a different shape); the scorer was fixed by general rule and every run re-scored (`evals/rescore.py`). The one v2 miss (g041) is a regression from the new comparison rule: correct numbers, wide instead of long shape.
@@ -185,7 +187,15 @@ By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). M
 - dbt: 14 models, **39 data tests** passing, incl. 3 reconciliation tests
 - 182 pytest tests passing locally and in GitHub Actions; guardrails block 34 of 34 malicious-SQL cases
 
+### Google Cloud deployment (free trial, project `callsignal-261115-sc`)
+
+- Terraform applied: 58 resources in `us-central1`; `terraform plan` is clean afterwards
+- Daily pipeline as a Cloud Run Job backfilled 90 days into BigQuery; `dbt build` on BigQuery: **53/53** passing
+- **Warehouse parity: all 72 golden + held-out reference queries return identical results on DuckDB and BigQuery**, after fixing two dialect gaps found this way (`dayofweek` numbering, `HAVING` alias resolution) and one pipeline gap (the last day's late arrivals)
+- Deploy workflow: build → Trivy scan → push → 10% canary → smoke test → promoted to 100%; the API is private (unauthenticated requests get 403). A failed smoke test rolled traffic back automatically
+- Cost so far: $0.00 billed (trial credits; budget alert at $5)
+
 ### Not measured yet
 
-- Anything on GCP (BigQuery executor, Cloud Run, Composer, Looker Studio): code and Terraform validate, nothing applied
+- Looker Studio dashboard (views are written; not connected yet)
 - Dollar cost per question; gemini-3.5-flash on the full sets (needs a paid tier or several days of free quota)

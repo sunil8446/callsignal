@@ -26,3 +26,13 @@ def test_bigquery_transpile_keeps_duckdb_dayofweek():
     b.project, b.dataset = "p", "governed"
     sql = b._to_bigquery("SELECT date - CAST(dayofweek(date) AS INTEGER) AS w FROM governed.gov_queue_daily")
     assert "(EXTRACT(DAYOFWEEK FROM date) - 1)" in sql and "p.governed.gov_queue_daily" in sql
+
+
+def test_bigquery_transpile_qualifies_having_columns():
+    from app.executor import BigQueryExecutor
+
+    b = object.__new__(BigQueryExecutor)
+    b.project, b.dataset = "p", "governed"
+    sql = b._to_bigquery("SELECT interval_time, SUM(offered_contacts) AS offered_contacts FROM governed.gov_queue_interval "
+                         "WHERE date = DATE '2026-10-20' GROUP BY interval_time HAVING SUM(offered_contacts) >= 20")
+    assert "HAVING SUM(gov_queue_interval.offered_contacts) >= 20" in sql
