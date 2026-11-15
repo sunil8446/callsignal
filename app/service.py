@@ -6,15 +6,15 @@ import json
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from app.catalog import COLUMN_TO_METRIC, Catalog, load_catalog
 from app.config import Settings
-from app.executor import DuckDBExecutor, QueryTimeout
+from app.executor import BigQueryExecutor, BytesCapExceeded, DuckDBExecutor, QueryTimeout
 from app.guardrails import GuardrailViolation, validate
 from app.llm import LLMProvider, LLMResult
-from app.logstore import LogRecord, LogStore
+from app.logstore import BigQueryLogStore, LogRecord, LogStore
 from app.prompt import build_system_prompt, load_examples, prompt_fingerprint
 from app.ratelimit import RateLimiter
 from rootcause.engine import ExplainError, RootCauseEngine
@@ -54,6 +54,15 @@ def summarize(columns: list[str], rows: list[list]) -> str:
     return f"{len(rows)} rows returned."
 
 
+def make_executor(settings: Settings):
+    if settings.warehouse_kind == "bigquery":
+        if not settings.gcp_project:
+            raise RuntimeError("GCP_PROJECT_ID is required for the BigQuery warehouse")
+        return BigQueryExecutor(settings.gcp_project, bytes_cap=settings.bytes_cap,
+                                timeout_s=settings.query_timeout_s, location=settings.bq_location)
+    return DuckDBExecutor(settings.warehouse_path, settings.query_timeout_s)
+
+
 @dataclass
 class AskResult:
     http_status: int
@@ -64,8 +73,11 @@ class Assistant:
     def __init__(self, settings: Settings, llm: LLMProvider, executor: DuckDBExecutor | None = None, logs: LogStore | None = None):
         self.settings = settings
         self.llm = llm
-        self.executor = executor or DuckDBExecutor(settings.warehouse_path, settings.query_timeout_s)
-        self.logs = logs or LogStore(settings.log_db_path)
+        self.executor = executor or make_executor(settings)
+        if logs is None:
+            logs = (BigQueryLogStore(settings.gcp_project, settings.logs_dataset, settings.bq_location)
+                    if settings.warehouse_kind == "bigquery" else LogStore(settings.log_db_path))
+        self.logs = logs
         self.catalog: Catalog = load_catalog(settings.metrics_path, settings.governed_yml, self.executor.governed_columns())
         self.examples = load_examples(settings.examples_path)
         self.prompt_version = prompt_fingerprint(self.catalog, self.examples)
@@ -79,7 +91,7 @@ class Assistant:
 
     def ask(self, question: str, user_id: str) -> AskResult:
         t0 = time.perf_counter()
-        rec = LogRecord(request_id=str(uuid.uuid4()), ts=datetime.now(timezone.utc).replace(tzinfo=None),
+        rec = LogRecord(request_id=str(uuid.uuid4()), ts=datetime.now(UTC).replace(tzinfo=None),
                         user_id=user_id, question=question, status="error",
                         llm_provider=self.llm.name, prompt_version=self.prompt_version)
         today, complete = self.dates()
@@ -118,6 +130,10 @@ class Assistant:
 
         try:
             qr = self.executor.run(vq.sql)
+        except BytesCapExceeded as e:
+            rec.rejection_code, rec.rejection_detail = "bytes_cap", str(e)
+            return finish(200, "rejected", message="The query would scan too much data and was blocked.",
+                          rejection={"code": "bytes_cap", "detail": str(e)}, sql=vq.sql)
         except QueryTimeout as e:
             rec.rejection_code, rec.rejection_detail = "timeout", str(e)
             return finish(200, "rejected", message="The query took too long and was stopped.",
@@ -137,7 +153,7 @@ class Assistant:
     def explain(self, params: dict | None, question: str | None, user_id: str) -> AskResult:
         """Root cause: structured params, or a natural-language question parsed by the LLM."""
         t0 = time.perf_counter()
-        rec = LogRecord(request_id=str(uuid.uuid4()), ts=datetime.now(timezone.utc).replace(tzinfo=None),
+        rec = LogRecord(request_id=str(uuid.uuid4()), ts=datetime.now(UTC).replace(tzinfo=None),
                         user_id=user_id, question=question or json.dumps(params, default=str), status="error",
                         llm_provider=self.llm.name, prompt_version=self.prompt_version)
         today, complete = self.dates()

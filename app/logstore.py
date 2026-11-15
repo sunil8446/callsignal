@@ -78,3 +78,44 @@ class LogStore:
             "latency_ms": {"p50": p50, "p95": p95},
             "by_status": by_status, "rejections_by_code": rejections, "feedback": fb,
         }
+
+
+class BigQueryLogStore:
+    """Cloud log store: streaming inserts into <logs>.assistant_logs.
+
+    Feedback goes to an append-only assistant_feedback table (rows still in the
+    streaming buffer cannot be UPDATEd); the monitoring views join the two.
+    """
+
+    def __init__(self, project: str, dataset: str = "logs", location: str = "US"):
+        from google.cloud import bigquery
+
+        self.client = bigquery.Client(project=project, location=location)
+        self.logs = f"{project}.{dataset}.assistant_logs"
+        self.feedback = f"{project}.{dataset}.assistant_feedback"
+
+    def write(self, rec: LogRecord) -> None:
+        row = {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in asdict(rec).items()}
+        errors = self.client.insert_rows_json(self.logs, [row])
+        if errors:
+            raise RuntimeError(f"log insert failed: {errors}")
+
+    def set_feedback(self, request_id: str, rating: str, comment: str | None) -> bool:
+        from google.cloud import bigquery
+
+        exists = list(self.client.query(
+            f"SELECT 1 FROM `{self.logs}` WHERE request_id = @r LIMIT 1",
+            job_config=bigquery.QueryJobConfig(query_parameters=[bigquery.ScalarQueryParameter("r", "STRING", request_id)]),
+        ).result())
+        if not exists:
+            return False
+        errors = self.client.insert_rows_json(self.feedback, [{
+            "request_id": request_id, "ts": datetime.utcnow().isoformat(), "rating": rating, "comment": comment}])
+        return not errors
+
+    def summary(self) -> dict:
+        q = (f"SELECT count(*) AS n, countif(status = 'answered') AS answered, "
+             f"approx_quantiles(latency_ms, 100)[OFFSET(50)] AS p50, approx_quantiles(latency_ms, 100)[OFFSET(95)] AS p95 "
+             f"FROM `{self.logs}` WHERE ts >= DATETIME_SUB(CURRENT_DATETIME(), INTERVAL 7 DAY)")
+        r = next(iter(self.client.query(q).result()))
+        return {"window": "7d", "requests": r.n, "answered": r.answered, "latency_ms": {"p50": r.p50, "p95": r.p95}}

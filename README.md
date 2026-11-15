@@ -59,7 +59,10 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Eval harness + gate | ✅ result-set scorer, runner, regression gate; oracle self-check 100%. No real-model run yet |
 | Root-cause engine + `/explain` | ✅ exact mix/rate decomposition, calendar facts, grounded LLM summaries; planted driver ranked #1 for 4 of 4 anomalies (structured requests) |
 | Chat UI | ✅ served at `/` (Ask + Explain tabs, SQL/definition disclosure, feedback) |
-| Terraform + CI/CD | ⬜ |
+| Docker image | ✅ builds locally (729 MB); runtime deps only |
+| BigQuery executor + log store | 🟡 written (dry-run byte cap, `maximum_bytes_billed`, sqlglot DuckDB→BigQuery transpile); **not yet run against GCP**; known dialect gap documented |
+| Terraform | 🟡 `terraform validate` passes; **not yet applied**: datasets, authorized views, 3 least-privilege SAs, WIF, Artifact Registry, Secret Manager, Cloud Run, $5 budget |
+| GitHub Actions | 🟡 CI (lint, data, dbt, tests, offline evals, terraform validate) + PR eval gate + canary deploy; actionlint clean; smoke script verified locally. GCP jobs skip until repo variables are set |
 
 ## Quick start (local)
 

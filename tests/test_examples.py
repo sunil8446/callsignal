@@ -1,9 +1,10 @@
 """Every few-shot example the model is shown must itself pass the guardrails and run."""
+import duckdb
 import pytest
 
+from app.config import Settings
 from app.guardrails import validate
 from app.prompt import load_examples
-from app.config import Settings
 
 EXAMPLES = load_examples(Settings().examples_path)
 GOLDEN_QUESTIONS = {q["question"] for q in __import__("yaml").safe_load(open("evals/golden_questions.yml"))["questions"]}
@@ -24,5 +25,5 @@ def test_examples_disjoint_from_golden_set():
 def test_executor_is_read_only_even_without_guardrails(executor):
     for sql in ("CREATE TABLE governed.x AS SELECT 1", "DELETE FROM marts.fct_interactions",
                 "SELECT * FROM read_csv('data/raw/agents/agents.csv')", "SET enable_external_access = true"):
-        with pytest.raises(Exception):
+        with pytest.raises(duckdb.Error):
             executor.run(sql)

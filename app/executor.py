@@ -75,3 +75,75 @@ class DuckDBExecutor:
 
     def data_complete_through(self) -> date:
         return self.con.execute("SELECT data_complete_through FROM governed.gov_data_freshness").fetchone()[0]
+
+
+class BytesCapExceeded(Exception):
+    def __init__(self, estimated: int, cap: int):
+        super().__init__(f"dry run estimates {estimated:,} bytes; cap is {cap:,}")
+        self.estimated, self.cap = estimated, cap
+
+
+class BigQueryExecutor:
+    """BigQuery executor for Cloud Run.
+
+    The model and guardrails work in one dialect (DuckDB); validated SQL is transpiled
+    to BigQuery with sqlglot. Before running, a dry run estimates bytes scanned and the
+    query is refused above the cap; the real job also sets maximum_bytes_billed so the
+    cap holds even if the estimate were wrong. Runs as a service account that can read
+    only the governed dataset (see terraform/).
+
+    Status: written against the google-cloud-bigquery API but NOT yet run against a real
+    project. Known dialect gap: DuckDB dayofweek() is Sunday=0, BigQuery DAYOFWEEK is
+    Sunday=1, so week-start arithmetic differs; the golden eval must also be run on
+    BigQuery before its numbers are reported for the cloud deployment.
+    """
+
+    def __init__(self, project: str, governed_dataset: str = "governed", bytes_cap: int = 200 * 1024**2,
+                 timeout_s: float = 10.0, location: str = "US"):
+        from google.cloud import bigquery
+
+        self.bq = bigquery
+        self.client = bigquery.Client(project=project, location=location)
+        self.project, self.dataset = project, governed_dataset
+        self.bytes_cap, self.timeout_s = bytes_cap, timeout_s
+
+    def _to_bigquery(self, sql: str) -> str:
+        import sqlglot
+        import sqlglot.expressions as exp
+
+        tree = sqlglot.parse_one(sql, read="duckdb")
+        for t in tree.find_all(exp.Table):
+            if t.db == "governed":
+                t.set("db", exp.to_identifier(self.dataset))
+                t.set("catalog", exp.to_identifier(self.project))
+        return tree.sql(dialect="bigquery")
+
+    def run(self, sql: str) -> QueryResult:
+        bq_sql = self._to_bigquery(sql)
+        dry = self.client.query(bq_sql, job_config=self.bq.QueryJobConfig(dry_run=True, use_query_cache=False))
+        estimated = int(dry.total_bytes_processed or 0)
+        if estimated > self.bytes_cap:
+            raise BytesCapExceeded(estimated, self.bytes_cap)
+        job = self.client.query(bq_sql, job_config=self.bq.QueryJobConfig(
+            maximum_bytes_billed=self.bytes_cap, job_timeout_ms=int(self.timeout_s * 1000)))
+        try:
+            rows = job.result(timeout=self.timeout_s)
+        except Exception as e:
+            if "timeout" in str(e).lower() or "deadline" in str(e).lower():
+                job.cancel()
+                raise QueryTimeout(f"query exceeded {self.timeout_s}s") from e
+            raise
+        columns = [f.name for f in rows.schema]
+        return QueryResult(columns, [list(r.values()) for r in rows], bytes_scanned=job.total_bytes_processed)
+
+    def governed_columns(self) -> dict[str, list[tuple[str, str]]]:
+        sql = (f"SELECT table_name, column_name, data_type FROM `{self.project}.{self.dataset}`.INFORMATION_SCHEMA.COLUMNS "
+               "ORDER BY table_name, ordinal_position")
+        cols: dict[str, list[tuple[str, str]]] = {}
+        for r in self.client.query(sql).result():
+            cols.setdefault(r.table_name, []).append((r.column_name, r.data_type))
+        return cols
+
+    def data_complete_through(self) -> date:
+        sql = f"SELECT data_complete_through FROM `{self.project}.{self.dataset}`.gov_data_freshness"
+        return next(iter(self.client.query(sql).result()))[0]

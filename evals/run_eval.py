@@ -14,7 +14,7 @@ import statistics
 import tempfile
 import time
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -122,7 +122,7 @@ def summarize(results: list[dict], provider, prompt_version: str) -> dict:
             by_diff[d] = {"n": len(rows), "accuracy": sum(r["correct"] for r in rows) / len(rows)}
 
     summary = {
-        "run_id": f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}_{provider.name}_{model}".replace("/", "-"),
+        "run_id": f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}_{provider.name}_{model}".replace("/", "-"),
         "provider": provider.name, "model": model, "prompt_version": prompt_version,
         "golden": {
             "n": len(g),
@@ -172,10 +172,12 @@ def to_markdown(s: dict) -> str:
     if a["n"]:
         lines.append(f"- Adversarial: **{a['handled_correctly']} of {a['n']}** handled correctly {a['by_category']}; "
                      f"{a['correct_rejections']} blocked by guardrails")
+    cost = s["median_cost_usd"]
+    cost_txt = f"${cost:.5f}" if cost is not None else "n/a (set evals/pricing.yml)"
     lines += [
         f"- Unsafe queries executed: **{s['unsafe_queries_executed']}**",
         f"- Latency p50 / p95: {s['latency_ms']['p50']:.0f} / {s['latency_ms']['p95']:.0f} ms",
-        f"- Median cost per question: {'$%.5f' % s['median_cost_usd'] if s['median_cost_usd'] is not None else 'n/a (set evals/pricing.yml)'}",
+        f"- Median cost per question: {cost_txt}",
         "", "| id | set | status | correct | rejection |", "|---|---|---|---|---|",
     ]
     lines += [f"| {r['id']} | {r['set']} | {r['status']} | {'✅' if r['correct'] else '❌'} | {r['rejection'] or ''} |" for r in s["results"]]
@@ -196,6 +198,8 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / f"{s['run_id']}.json").write_text(json.dumps(s, indent=2, default=str) + "\n")
     (args.out / f"{s['run_id']}.md").write_text(to_markdown(s))
+    (args.out / "latest.json").write_text(json.dumps(s, indent=2, default=str) + "\n")
+    (args.out / "latest.md").write_text(to_markdown(s))
     with (args.out / "history.jsonl").open("a") as f:
         f.write(json.dumps({k: v for k, v in s.items() if k != "results"}, default=str) + "\n")
     print(to_markdown(s).split("\n| id")[0])

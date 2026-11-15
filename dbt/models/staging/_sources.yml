@@ -5,7 +5,8 @@ version: 2
 # raw dataset loaded with string columns; staging does all typing.
 sources:
   - name: raw
-    meta:
+    schema: "{{ env_var('CALLSIGNAL_RAW_DATASET', 'raw') }}"   # BigQuery dataset loaded by Airflow
+    meta:                                                        # dbt-duckdb reads files in place instead
       external_location: >-
         read_csv('{{ env_var("CALLSIGNAL_RAW_PATH", "../data/raw") }}/{name}/*/*.csv',
                  all_varchar = true, header = true)

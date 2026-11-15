@@ -26,3 +26,8 @@
         else '24+ months'
     end
 {%- endmacro %}
+
+{# Local wall-clock timestamps: TIMESTAMP in DuckDB, DATETIME (no time zone) in BigQuery. #}
+{% macro ts_type() -%}{{ adapter.dispatch('ts_type', 'callsignal')() }}{%- endmacro %}
+{% macro default__ts_type() -%}timestamp{%- endmacro %}
+{% macro bigquery__ts_type() -%}datetime{%- endmacro %}

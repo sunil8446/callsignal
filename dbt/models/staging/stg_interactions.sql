@@ -7,14 +7,14 @@ with typed as (
         nullif(agent_id, '')                  as agent_id,
         queue,
         call_reason,
-        cast(start_ts as timestamp)           as start_ts,
-        cast(nullif(answer_ts, '') as timestamp) as answer_ts,
-        cast(end_ts as timestamp)             as end_ts,
+        cast(start_ts as {{ ts_type() }})           as start_ts,
+        cast(nullif(answer_ts, '') as {{ ts_type() }}) as answer_ts,
+        cast(end_ts as {{ ts_type() }})             as end_ts,
         cast(hold_seconds as integer)         as hold_seconds,
         cast(acw_seconds as integer)          as acw_seconds,
         lower(abandoned) = 'true'             as abandoned,
         lower(transferred) = 'true'           as transferred,
-        cast(ingested_at as timestamp)        as ingested_at
+        cast(ingested_at as {{ ts_type() }})        as ingested_at
     from {{ source('raw', 'interactions') }}
 ),
 

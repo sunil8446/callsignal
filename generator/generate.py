@@ -348,7 +348,7 @@ def build_interactions(agents: Agents, d: date, plan: np.ndarray, absent: np.nda
         hold_prob[hit] = a2["params"]["hold_prob"]
 
     base_talk = np.array([reason_talk[r] for r in reason])
-    talk = np.zeros(n); hold = np.zeros(n); acw = np.zeros(n)
+    talk, hold, acw = np.zeros(n), np.zeros(n), np.zeros(n)
     talk[ans], hold[ans], acw[ans] = handle_components(
         rng, base_talk[ans], tenure_mult[agent[ans]], talk_mult[ans], hold_prob[ans], hold_mult[ans]
     )
@@ -369,7 +369,7 @@ def build_interactions(agents: Agents, d: date, plan: np.ndarray, absent: np.nda
     agent2 = np.full(m, -1, dtype=np.int64)
     a2_ans = np.where(~abandoned2)[0]
     agent2[a2_ans] = pick_agents(xfer_rng, q2[a2_ans], i2[a2_ans], agents, available, on_shift)
-    talk2 = np.zeros(m); hold2 = np.zeros(m); acw2 = np.zeros(m)
+    talk2, hold2, acw2 = np.zeros(m), np.zeros(m), np.zeros(m)
     talk2[a2_ans], hold2[a2_ans], acw2[a2_ans] = handle_components(
         xfer_rng, 0.6 * base_talk[t][a2_ans], tenure_mult[agent2[a2_ans]],
         np.ones(len(a2_ans)), np.full(len(a2_ans), C.HOLD_PROB), np.ones(len(a2_ans)),

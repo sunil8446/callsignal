@@ -1,0 +1,115 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: lint, data, dbt, tests, offline evals
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - name: Generate synthetic data
+        run: uv run python -m generator.generate --days 90 --out data/raw
+      - name: dbt build (DuckDB)
+        working-directory: dbt
+        run: uv run dbt build --profiles-dir .
+      - name: Planted anomalies visible
+        run: uv run python -m generator.verify_anomalies --raw data/raw
+      - name: Unit + integration tests
+        run: uv run pytest -q
+      - name: Root-cause eval (deterministic engine)
+        run: uv run python -m evals.run_rootcause_eval
+      - name: Eval harness self-check (oracle must score 100%)
+        run: |
+          uv run python -m evals.run_eval --provider oracle --out evals/reports/ci
+          uv run python -m evals.gate evals/reports/ci/latest.json
+
+  eval-gate:
+    name: golden-set eval gate (real model)
+    needs: test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: changes
+        with:
+          filters: |
+            assistant:
+              - 'app/prompt.py'
+              - 'app/examples.yml'
+              - 'app/llm.py'
+              - 'app/guardrails.py'
+              - 'app/service.py'
+              - 'metrics.yml'
+              - 'evals/**'
+              - 'dbt/models/governed/**'
+      - uses: astral-sh/setup-uv@v6
+        if: steps.changes.outputs.assistant == 'true'
+        with:
+          enable-cache: true
+      - name: Run golden + adversarial sets and gate on baseline
+        if: steps.changes.outputs.assistant == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::warning::GEMINI_API_KEY secret not configured; eval gate skipped"
+            exit 0
+          fi
+          uv sync --frozen
+          uv run python -m generator.generate --days 90 --out data/raw
+          (cd dbt && uv run dbt build --profiles-dir . --quiet)
+          uv run python -m evals.run_eval --provider gemini --model "$GEMINI_MODEL" --pause 4 --out evals/reports/pr
+          cat evals/reports/pr/latest.md >> "$GITHUB_STEP_SUMMARY"
+          uv run python -m evals.gate evals/reports/pr/latest.json
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.changes.outputs.assistant == 'true'
+        with:
+          name: eval-report
+          path: evals/reports/pr/
+          if-no-files-found: ignore
+
+  terraform:
+    name: terraform fmt / validate / plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false && terraform validate
+      - name: Authenticate to GCP (Workload Identity Federation)
+        if: vars.GCP_PROJECT_ID != '' && github.event_name == 'pull_request'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.CI_SERVICE_ACCOUNT }}
+      - name: terraform plan
+        if: vars.GCP_PROJECT_ID != '' && github.event_name == 'pull_request'
+        run: |
+          terraform init -input=false -reconfigure -backend-config="bucket=${{ vars.GCP_PROJECT_ID }}-callsignal-tfstate"
+          terraform plan -input=false -lock=false \
+            -var project_id=${{ vars.GCP_PROJECT_ID }} \
+            -var billing_account_id=${{ vars.GCP_BILLING_ACCOUNT }}

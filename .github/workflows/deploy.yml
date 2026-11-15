@@ -1,0 +1,81 @@
+name: deploy
+
+# Build -> scan -> push -> canary (10%) -> smoke test -> promote to 100%, or roll back.
+# Runs only once the GCP repository variables are configured (see runbook.md).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      SERVICE: callsignal-api
+      IMAGE: ${{ vars.GCP_REGION || 'us-central1' }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/callsignal/api:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.CI_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build image
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+
+      - name: Scan image (fail on fixable CRITICAL vulnerabilities)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Push image
+        run: docker push "$IMAGE"
+
+      - name: Record current serving revision
+        run: |
+          PREV=$(gcloud run services describe "$SERVICE" --region "$REGION" --format=json \
+            | jq -r '[.status.traffic[] | select(.percent == 100)][0].revisionName // empty')
+          echo "PREV=$PREV" >> "$GITHUB_ENV"
+
+      - name: Deploy canary revision with no traffic
+        run: |
+          gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" \
+            --no-traffic --tag canary --quiet
+          REV=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.latestCreatedRevisionName)')
+          echo "REV=$REV" >> "$GITHUB_ENV"
+
+      - name: Shift 10% of traffic to canary
+        run: gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions "$REV=10" --quiet
+
+      - name: Smoke test canary URL
+        run: |
+          URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format=json \
+            | jq -r '.status.traffic[] | select(.tag == "canary") | .url')
+          BASE=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
+          TOKEN=$(gcloud auth print-identity-token --audiences="$BASE" --include-email)
+          scripts/smoke.sh "$URL" "$TOKEN"
+
+      - name: Promote canary to 100%
+        run: gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions "$REV=100" --quiet
+
+      - name: Roll back on failure
+        if: failure() && env.PREV != ''
+        run: gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions "$PREV=100" --quiet

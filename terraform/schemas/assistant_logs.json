@@ -1,0 +1,102 @@
+[
+  {
+    "name": "request_id",
+    "type": "STRING",
+    "mode": "REQUIRED"
+  },
+  {
+    "name": "ts",
+    "type": "DATETIME",
+    "mode": "REQUIRED"
+  },
+  {
+    "name": "user_id",
+    "type": "STRING",
+    "mode": "REQUIRED"
+  },
+  {
+    "name": "question",
+    "type": "STRING",
+    "mode": "REQUIRED"
+  },
+  {
+    "name": "status",
+    "type": "STRING",
+    "mode": "REQUIRED"
+  },
+  {
+    "name": "llm_provider",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "model",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "prompt_version",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "generated_sql",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "executed_sql",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "rejection_code",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "rejection_detail",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "row_count",
+    "type": "INT64",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "bytes_scanned",
+    "type": "INT64",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "latency_ms",
+    "type": "INT64",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "llm_latency_ms",
+    "type": "INT64",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "prompt_tokens",
+    "type": "INT64",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "output_tokens",
+    "type": "INT64",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "feedback",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "feedback_comment",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  }
+]
