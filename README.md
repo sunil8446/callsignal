@@ -66,7 +66,7 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Chat UI | ✅ served at `/` (Ask + Explain tabs, SQL/definition disclosure, feedback) |
 | Docker image | ✅ builds locally (729 MB); runtime deps only |
 | BigQuery executor + log store | ✅ running on Cloud Run: dry-run byte cap, `maximum_bytes_billed`, sqlglot DuckDB→BigQuery transpile with parity verified on 72 queries |
-| Weekly summary agent (Phase 6) | ✅ scan → explain → draft → **human approval** → send; edit ratio tracked; 4 of 4 planted anomalies surfaced with their true driver |
+| Weekly summary agent (Phase 6) | ✅ scan → explain → draft → **human approval** → send, with a review page at `/review` (edit, approve/reject, send; edit ratio tracked in BigQuery); 4 of 4 planted anomalies surfaced with their true driver; a draft takes ~26 s on BigQuery |
 | Terraform | ✅ applied to `callsignal-261115-sc`: single-region (`us-central1`, free tier) datasets and bucket, authorized views, 3 least-privilege SAs, WIF, Artifact Registry (keeps 2 images), Secret Manager, Cloud Run API + pipeline job + Scheduler, $5 budget |
 | GitHub Actions | ✅ CI (lint, data, dbt, tests, offline evals, terraform validate/plan) + PR eval gate + canary deploy with auto-rollback, running against GCP via Workload Identity Federation |
 
@@ -83,6 +83,10 @@ uv run pytest
 # Evals (oracle = harness self-check; gemini needs GEMINI_API_KEY)
 uv run python -m evals.run_eval --provider oracle
 uv run python -m evals.run_eval --provider gemini --model gemini-3.5-flash-lite --pause 2
+
+# The deployed service is private; open it through an authenticated local proxy:
+#   gcloud run services proxy callsignal-api --region us-central1 --project callsignal-261115-sc --port 8080
+#   then http://localhost:8080/ (chat) and http://localhost:8080/review (weekly drafts)
 
 # API + chat UI at http://localhost:8765 (offline demo: replays reference answers for the
 # example/golden/adversarial/anomaly questions; not a model)
