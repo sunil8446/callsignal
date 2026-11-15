@@ -55,7 +55,7 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Golden questions | 🟡 10 of ~60 written (questions only; expected SQL pending) |
 | dbt project (DuckDB locally) | ✅ staging → marts → 5 governed views; 39 data tests incl. reconciliation |
 | Airflow DAGs | ⬜ |
-| FastAPI + guardrails | ⬜ |
+| FastAPI + guardrails | ✅ `/ask`, `/feedback`, `/health`, `/metrics`; 6-layer SQL guardrail; 34-case injection corpus; request logging. Gemini path not yet run against the live API |
 | Evals + CI gate | ⬜ |
 | Root-cause engine | ⬜ |
 | Terraform + CI/CD | ⬜ |
@@ -69,6 +69,15 @@ uv run python -m generator.verify_anomalies --raw data/raw
 (cd dbt && uv run dbt build --profiles-dir .)     # builds data/callsignal.duckdb
 (cd dbt && uv run dbt docs generate --profiles-dir . && uv run dbt docs serve --profiles-dir .)
 uv run pytest
+
+# API (offline: a scripted model that answers the few-shot example questions)
+CALLSIGNAL_LLM=scripted uv run uvicorn app.main:app --port 8765
+
+# API with Gemini (free key from Google AI Studio; set it in your shell, never commit it)
+export GEMINI_API_KEY=...        # optional: GEMINI_MODEL=gemini-2.5-flash
+uv run uvicorn app.main:app --port 8765
+curl -s -X POST localhost:8765/ask -H 'Content-Type: application/json' \
+  -d '{"question": "What was service level for Pharmacy last Tuesday?"}'
 ```
 
 ## Governed views
@@ -86,6 +95,15 @@ The assistant may query only these (allowlist defined in [`dbt/models/governed/_
 Every view exposes additive components (counts, seconds) next to the ratios, so aggregates are recomputed from sums rather than averaging ratios.
 
 The dbt views reproduce the generator's independent anomaly check exactly (e.g. Pharmacy AHT 2–4 PM on Oct 6: 520s vs a 395s baseline), which validates both implementations of the metric definitions.
+
+## How `/ask` works
+
+1. **Prompt** = rules + `metrics.yml` + governed-view schemas (read live from the warehouse) + 14 few-shot examples ([`app/examples.yml`](app/examples.yml), disjoint from the golden set). No raw tables are described.
+2. **Model** returns JSON: `sql`, `clarify` or `refuse`. It never computes or writes the numbers in the answer.
+3. **Guardrails** ([`app/guardrails.py`](app/guardrails.py)), on the sqlglot AST: one statement; SELECT only (no DDL/DML/COPY/ATTACH/PRAGMA/SET/INTO); allowlisted governed views only (CTE-shadowing and subqueries checked); no table functions or file/env functions; date filter required; LIMIT added or clamped.
+4. **Execution** on a read-only DuckDB connection with external access disabled and a timeout (defense in depth if a guardrail were ever bypassed). BigQuery mode adds a dry-run byte cap and a read-only service account.
+5. **Response**: deterministic answer text, the rows, the executed SQL, metric definitions from the catalog, and "data complete through".
+6. **Log** row in `assistant_logs`: question, generated vs executed SQL, rejection code, latency, tokens, prompt version, feedback.
 
 ## Repo layout
 

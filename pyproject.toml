@@ -9,12 +9,17 @@ dependencies = [
     "pyarrow>=15",
     "pyyaml>=6",
     "duckdb>=1.0",
+    "fastapi>=0.163.0",
+    "uvicorn[standard]>=0.54.0",
+    "sqlglot>=30.31.0",
+    "google-genai>=3.3.0",
 ]
 
 [dependency-groups]
 dev = [
     "dbt-core>=1.12.7",
     "dbt-duckdb>=1.11.1",
+    "httpx>=0.28.1",
     "pytest>=8",
 ]
 
