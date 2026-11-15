@@ -503,14 +503,37 @@ def run(start: date, days: int, out: Path, seed: int) -> None:
     write_manifest()
 
 
+def run_daily(d: date, out: Path, seed: int, history_start: date = EPOCH) -> dict[str, int]:
+    """Write exactly what the upstream export would deliver for day `d`: d's on-time
+    segments plus the previous day's late arrivals. Deterministic, so re-running a
+    day (Airflow retry or backfill) produces identical files."""
+    agents = build_agents(seed)
+    day = generate_day(agents, d, seed)
+    carry = generate_day(agents, d - timedelta(days=1), seed).interactions_late if d > history_start else pd.DataFrame()
+    interactions = pd.concat([day.interactions_on_time, carry], ignore_index=True)
+    (out / "agents").mkdir(parents=True, exist_ok=True)
+    agents.df.to_csv(out / "agents" / "agents.csv", index=False)
+    write_partition(interactions, out, "interactions", d)
+    write_partition(day.schedules, out, "schedules", d)
+    write_partition(day.agent_states, out, "agent_states", d)
+    write_partition(day.forecasts, out, "forecasts", d)
+    return {"interactions": len(interactions), "schedules": len(day.schedules),
+            "agent_states": len(day.agent_states), "forecasts": len(day.forecasts)}
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--start", type=date.fromisoformat, default=EPOCH)
     p.add_argument("--days", type=int, default=90)
     p.add_argument("--out", type=Path, default=Path("data/raw"))
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--daily", type=date.fromisoformat, default=None,
+                   help="write only this day's export (on-time rows + previous day's late rows)")
     args = p.parse_args()
-    run(args.start, args.days, args.out, args.seed)
+    if args.daily:
+        print(json.dumps(run_daily(args.daily, args.out, args.seed)))
+    else:
+        run(args.start, args.days, args.out, args.seed)
 
 
 if __name__ == "__main__":

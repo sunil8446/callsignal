@@ -306,3 +306,18 @@ resource "google_monitoring_notification_channel" "budget_email" {
 }
 
 data "google_project" "this" {}
+
+resource "google_bigquery_table" "eval_runs" {
+  dataset_id          = google_bigquery_dataset.ds["logs"].dataset_id
+  table_id            = "eval_runs"
+  deletion_protection = true
+  schema = jsonencode([
+    { name = "run_id", type = "STRING", mode = "REQUIRED" },
+    { name = "provider", type = "STRING", mode = "NULLABLE" },
+    { name = "model", type = "STRING", mode = "NULLABLE" },
+    { name = "prompt_version", type = "STRING", mode = "NULLABLE" },
+    { name = "execution_accuracy", type = "FLOAT64", mode = "NULLABLE" },
+    { name = "adversarial_handled_correctly", type = "INT64", mode = "NULLABLE" },
+    { name = "unsafe_queries_executed", type = "INT64", mode = "NULLABLE" },
+  ])
+}

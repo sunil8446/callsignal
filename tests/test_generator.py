@@ -51,3 +51,15 @@ def test_anomaly_ids_unique_and_have_drivers():
     ids = [a["id"] for a in C.ANOMALIES]
     assert len(ids) == len(set(ids))
     assert all({"dimension", "value"} <= a["true_driver"].keys() for a in C.ANOMALIES)
+
+
+def test_daily_mode_matches_backfill(tmp_path):
+    """A day written by the daily (Airflow) path must equal the same day from a full backfill."""
+    from generator.generate import run, run_daily
+
+    run(date(2026, 8, 3), 3, tmp_path / "backfill", SEED)
+    run_daily(date(2026, 8, 4), tmp_path / "daily", SEED)
+    p = "interactions/dt=2026-08-04/interactions.csv"
+    a = pd.read_csv(tmp_path / "backfill" / p).sort_values(["segment_id", "ingested_at"], ignore_index=True)
+    b = pd.read_csv(tmp_path / "daily" / p).sort_values(["segment_id", "ingested_at"], ignore_index=True)
+    pd.testing.assert_frame_equal(a, b)
