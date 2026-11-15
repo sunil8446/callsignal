@@ -58,7 +58,7 @@ metrics:
       queue = entry queue; site / tenure_band / agent_id = agent who answered the
       first segment; call_reason = reason captured on the interaction.
     owner: workforce-management
-    governed_views: [gov_queue_daily, gov_queue_interval, gov_agent_daily]
+    governed_views: [gov_queue_daily, gov_queue_interval, gov_contacts_interval, gov_agent_daily]
 
   service_level:
     label: Service level (SL)
@@ -75,7 +75,7 @@ metrics:
     dimensions: [date, interval, queue, call_reason]
     attribution: Entry queue and first-segment wait only.
     owner: workforce-management
-    governed_views: [gov_queue_daily, gov_queue_interval]
+    governed_views: [gov_queue_daily, gov_queue_interval, gov_contacts_interval]
 
   asa:
     label: Average speed of answer (ASA)
@@ -89,7 +89,7 @@ metrics:
       Entry queue and first segment only. Wait after a transfer is not included
       (it is a separate, not-yet-cataloged metric).
     owner: workforce-management
-    governed_views: [gov_queue_daily, gov_queue_interval]
+    governed_views: [gov_queue_daily, gov_queue_interval, gov_contacts_interval]
 
   abandonment_rate:
     label: Abandonment rate
@@ -101,7 +101,7 @@ metrics:
     grain: interaction
     dimensions: [date, interval, queue, call_reason]
     owner: workforce-management
-    governed_views: [gov_queue_daily, gov_queue_interval]
+    governed_views: [gov_queue_daily, gov_queue_interval, gov_contacts_interval]
 
   schedule_adherence:
     label: Schedule adherence

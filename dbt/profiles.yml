@@ -1,0 +1,8 @@
+# Local dev target runs on DuckDB; a bigquery target gets added with Terraform (Phase 5).
+callsignal:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('CALLSIGNAL_DUCKDB_PATH', '../data/callsignal.duckdb') }}"
+      threads: 4

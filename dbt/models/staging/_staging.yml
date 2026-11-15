@@ -1,0 +1,54 @@
+version: 2
+
+models:
+  - name: stg_interactions
+    description: Typed call segments, deduplicated to the latest ingested copy of each segment_id.
+    columns:
+      - name: segment_id
+        data_tests: [unique, not_null]
+      - name: interaction_id
+        data_tests: [not_null]
+      - name: queue
+        data_tests:
+          - accepted_values:
+              arguments: { values: ["Pharmacy", "Billing", "Claims", "Enrollment", "Benefits", "Technical Support"] }
+      - name: agent_id
+        data_tests:
+          - relationships:
+              arguments: { to: ref('stg_agents'), field: agent_id }
+      - name: hold_seconds
+        data_tests:
+          - between: { arguments: { min_value: 0 } }
+      - name: acw_seconds
+        data_tests:
+          - between: { arguments: { min_value: 0 } }
+
+  - name: stg_agents
+    columns:
+      - name: agent_id
+        data_tests: [unique, not_null]
+      - name: site
+        data_tests:
+          - accepted_values:
+              arguments: { values: ["Phoenix", "Pittsburgh", "Orlando"] }
+
+  - name: stg_schedules
+    data_tests:
+      - unique_combination: { arguments: { columns: [agent_id, interval_start] } }
+    columns:
+      - name: planned_state
+        data_tests:
+          - accepted_values:
+              arguments: { values: [available, break, lunch, meeting, training] }
+
+  - name: stg_agent_states
+    data_tests:
+      - unique_combination: { arguments: { columns: [agent_id, interval_start] } }
+    columns:
+      - name: seconds_in_scheduled_state
+        data_tests:
+          - between: { arguments: { min_value: 0, max_value: 1800 } }
+
+  - name: stg_forecasts
+    data_tests:
+      - unique_combination: { arguments: { columns: [queue, interval_start] } }

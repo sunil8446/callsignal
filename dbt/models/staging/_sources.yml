@@ -1,0 +1,22 @@
+version: 2
+
+# Raw files land as daily CSV partitions (GCS in the cloud, ../data/raw locally).
+# Locally, dbt-duckdb reads them in place as all-VARCHAR, mirroring a BigQuery
+# raw dataset loaded with string columns; staging does all typing.
+sources:
+  - name: raw
+    meta:
+      external_location: >-
+        read_csv('{{ env_var("CALLSIGNAL_RAW_PATH", "../data/raw") }}/{name}/*/*.csv',
+                 all_varchar = true, header = true)
+    tables:
+      - name: interactions
+        description: One row per call segment, as exported by telephony. Contains late and duplicate rows.
+      - name: agents
+        meta:
+          external_location: >-
+            read_csv('{{ env_var("CALLSIGNAL_RAW_PATH", "../data/raw") }}/agents/agents.csv',
+                     all_varchar = true, header = true)
+      - name: schedules
+      - name: agent_states
+      - name: forecasts

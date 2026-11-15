@@ -1,0 +1,27 @@
+name: callsignal
+version: "0.1.0"
+config-version: 2
+profile: callsignal
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: target
+clean-targets: [target, dbt_packages]
+
+# Must match metrics.yml (enforced by tests/test_dbt_vars.py)
+vars:
+  service_level_threshold_seconds: 20
+  short_abandon_threshold_seconds: 5
+
+models:
+  callsignal:
+    staging:
+      +materialized: table   # self-contained warehouse file locally; views over raw tables on BigQuery
+      +schema: staging
+    marts:
+      +materialized: table
+      +schema: marts
+    governed:
+      +materialized: view
+      +schema: governed

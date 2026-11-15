@@ -1,0 +1,51 @@
+version: 2
+
+# The ONLY relations the assistant may query (the guardrail allowlist is built from this file).
+models:
+  - name: gov_queue_interval
+    description: Queue x 30-minute interval metrics. SUM components and recompute ratios when aggregating.
+    meta: { assistant_queryable: true }
+    data_tests:
+      - unique_combination: { arguments: { columns: [queue, interval_start] } }
+    columns:
+      - name: service_level
+        data_tests: [{ between: { arguments: { min_value: 0, max_value: 1 } } }]
+      - name: abandonment_rate
+        data_tests: [{ between: { arguments: { min_value: 0, max_value: 1 } } }]
+      - name: aht_seconds
+        data_tests: [{ between: { arguments: { min_value: 1 } } }]
+
+  - name: gov_queue_daily
+    description: Queue x day metrics incl. forecast accuracy and bias.
+    meta: { assistant_queryable: true }
+    data_tests:
+      - unique_combination: { arguments: { columns: [queue, date] } }
+    columns:
+      - name: service_level
+        data_tests: [{ between: { arguments: { min_value: 0, max_value: 1 } } }]
+      - name: abandonment_rate
+        data_tests: [{ between: { arguments: { min_value: 0, max_value: 1 } } }]
+      - name: aht_seconds
+        data_tests: [{ between: { arguments: { min_value: 1 } } }]
+      - name: forecast_accuracy
+        data_tests: [{ between: { arguments: { max_value: 1 } } }]
+
+  - name: gov_contacts_interval
+    description: Contacts by date x interval x queue x call_reason x site x tenure_band.
+    meta: { assistant_queryable: true }
+    data_tests:
+      - unique_combination:
+          arguments: { columns: [interval_start, queue, call_reason, site, tenure_band] }
+
+  - name: gov_agent_daily
+    description: Agent x day schedule adherence and handled contacts.
+    meta: { assistant_queryable: true }
+    data_tests:
+      - unique_combination: { arguments: { columns: [agent_id, date] } }
+    columns:
+      - name: schedule_adherence
+        data_tests: [{ between: { arguments: { min_value: 0, max_value: 1 } } }]
+
+  - name: gov_data_freshness
+    description: Data complete-through date reported with every answer.
+    meta: { assistant_queryable: true }

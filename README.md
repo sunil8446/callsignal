@@ -53,7 +53,7 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Synthetic data generator + anomaly manifest | ✅ 90 days, 200 agents, 6 queues, 4 planted anomalies |
 | Anomaly verification script | ✅ |
 | Golden questions | 🟡 10 of ~60 written (questions only; expected SQL pending) |
-| dbt project | ⬜ |
+| dbt project (DuckDB locally) | ✅ staging → marts → 5 governed views; 39 data tests incl. reconciliation |
 | Airflow DAGs | ⬜ |
 | FastAPI + guardrails | ⬜ |
 | Evals + CI gate | ⬜ |
@@ -66,8 +66,26 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 uv sync
 uv run python -m generator.generate --start 2026-08-03 --days 90 --out data/raw
 uv run python -m generator.verify_anomalies --raw data/raw
+(cd dbt && uv run dbt build --profiles-dir .)     # builds data/callsignal.duckdb
+(cd dbt && uv run dbt docs generate --profiles-dir . && uv run dbt docs serve --profiles-dir .)
 uv run pytest
 ```
+
+## Governed views
+
+The assistant may query only these (allowlist defined in [`dbt/models/governed/_governed.yml`](dbt/models/governed/_governed.yml)):
+
+| View | Grain | Use |
+|---|---|---|
+| `gov_queue_interval` | queue × 30-min interval | SL, ASA, AHT, abandonment, forecast accuracy by time of day |
+| `gov_queue_daily` | queue × day | Daily queue metrics, forecast accuracy and bias |
+| `gov_contacts_interval` | interval × queue × call_reason × site × tenure_band | Slicing by driver dimensions; root-cause input |
+| `gov_agent_daily` | agent × day | Schedule adherence, handled contacts |
+| `gov_data_freshness` | single row | "Data complete through" for every answer |
+
+Every view exposes additive components (counts, seconds) next to the ratios, so aggregates are recomputed from sums rather than averaging ratios.
+
+The dbt views reproduce the generator's independent anomaly check exactly (e.g. Pharmacy AHT 2–4 PM on Oct 6: 520s vs a 395s baseline), which validates both implementations of the metric definitions.
 
 ## Repo layout
 

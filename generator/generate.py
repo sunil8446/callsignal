@@ -487,8 +487,8 @@ def run(start: date, days: int, out: Path, seed: int) -> None:
     (out / "agents").mkdir(parents=True, exist_ok=True)
     agents.df.to_csv(out / "agents" / "agents.csv", index=False)
 
-    # Late rows from the day before `start` belong in start's file.
-    carry = generate_day(agents, start - timedelta(days=1), seed).interactions_late
+    # History starts at `start`: no late rows from before it.
+    carry = pd.DataFrame()
     for k in range(days):
         d = start + timedelta(days=k)
         day = generate_day(agents, d, seed)

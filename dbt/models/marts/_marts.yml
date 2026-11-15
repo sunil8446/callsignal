@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: fct_interactions
+    description: One row per interaction, attributed to its entry queue. Handle time summed across transfer legs.
+    columns:
+      - name: interaction_id
+        data_tests: [unique, not_null]
+      - name: wait_seconds
+        data_tests:
+          - between: { arguments: { min_value: 0 } }
+      - name: handle_seconds
+        description: talk + hold + ACW across all answered segments; null when abandoned.
+        data_tests:
+          - between: { arguments: { min_value: 1 } }
+      - name: tenure_band
+        data_tests:
+          - accepted_values:
+              arguments: { values: ["0-6 months", "6-24 months", "24+ months"] }
+
+  - name: fct_interval_queue
+    data_tests:
+      - unique_combination: { arguments: { columns: [queue, interval_start] } }
+
+  - name: fct_agent_interval
+    data_tests:
+      - unique_combination: { arguments: { columns: [agent_id, interval_start] } }
+
+  - name: fct_forecast_accuracy
+    data_tests:
+      - unique_combination: { arguments: { columns: [queue, interval_date] } }
+    columns:
+      - name: forecast_accuracy
+        data_tests:
+          - between: { arguments: { max_value: 1 } }

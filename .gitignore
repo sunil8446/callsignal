@@ -3,3 +3,6 @@ data/
 __pycache__/
 *.pyc
 .pytest_cache/
+dbt/target/
+dbt/logs/
+logs/
