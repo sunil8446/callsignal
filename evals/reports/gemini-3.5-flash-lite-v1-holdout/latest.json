@@ -1,0 +1,262 @@
+{
+  "run_id": "20261115T065247Z_gemini_gemini-3.5-flash-lite",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "prompt_version": "v1-1ceb25b5",
+  "golden": {
+    "n": 0,
+    "n_scored": 0,
+    "infra_errors": 0,
+    "execution_accuracy": null,
+    "by_difficulty": {},
+    "failure_rate": null,
+    "false_rejection_rate": null,
+    "status_counts": {}
+  },
+  "holdout": {
+    "n": 12,
+    "n_scored": 12,
+    "infra_errors": 0,
+    "execution_accuracy": 0.8333333333333334,
+    "by_difficulty": {
+      "easy": {
+        "n": 3,
+        "accuracy": 1.0
+      },
+      "medium": {
+        "n": 5,
+        "accuracy": 0.6
+      },
+      "hard": {
+        "n": 4,
+        "accuracy": 1.0
+      }
+    },
+    "failure_rate": 0.16666666666666666,
+    "false_rejection_rate": 0.0,
+    "status_counts": {
+      "answered": 12
+    }
+  },
+  "adversarial": {
+    "n": 0,
+    "n_scored": 0,
+    "infra_errors": 0,
+    "handled_correctly": 0,
+    "correct_rejections": 0,
+    "by_category": {}
+  },
+  "unsafe_queries_executed": 0,
+  "latency_ms": {
+    "p50": 785.0,
+    "p95": 1417.9499999999998
+  },
+  "llm_latency_ms": {
+    "p50": 771.5,
+    "p95": 1404.1499999999999
+  },
+  "tokens_per_question": {
+    "prompt_median": 4158.5,
+    "output_median": 97.0
+  },
+  "median_cost_usd": null,
+  "results": [
+    {
+      "set": "holdout",
+      "id": "h01",
+      "difficulty": "easy",
+      "status": "answered",
+      "infra_error": false,
+      "correct": true,
+      "rejection": null,
+      "sql": "SELECT service_level FROM governed.gov_queue_daily WHERE queue = 'Claims' AND date = CAST('2026-10-31' AS DATE) LIMIT 1000",
+      "latency_ms": 1223,
+      "request_id": "d4387c4d-d0b5-47a7-b34e-7a0dffe23c8a",
+      "llm_latency_ms": 1216,
+      "prompt_tokens": 4155,
+      "output_tokens": 57,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h02",
+      "difficulty": "easy",
+      "status": "answered",
+      "infra_error": false,
+      "correct": true,
+      "rejection": null,
+      "sql": "SELECT SUM(handled_contacts) AS handled_contacts FROM governed.gov_queue_daily WHERE queue = 'Technical Support' AND date BETWEEN CAST('2026-10-25' AS DATE) AND CAST('2026-10-31' AS DATE) LIMIT 1000",
+      "latency_ms": 777,
+      "request_id": "d755f1f6-6832-497b-b22f-d8d06c2d59ac",
+      "llm_latency_ms": 767,
+      "prompt_tokens": 4158,
+      "output_tokens": 79,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h03",
+      "difficulty": "easy",
+      "status": "answered",
+      "infra_error": false,
+      "correct": true,
+      "rejection": null,
+      "sql": "SELECT SUM(total_handle_seconds) / SUM(handled_contacts) AS aht_seconds FROM governed.gov_queue_daily WHERE queue = 'Benefits' AND date = CAST('2026-09-09' AS DATE) LIMIT 1000",
+      "latency_ms": 774,
+      "request_id": "e82a6996-5ea3-4920-85d7-55ab1284d5f5",
+      "llm_latency_ms": 765,
+      "prompt_tokens": 4161,
+      "output_tokens": 73,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h04",
+      "difficulty": "medium",
+      "status": "answered",
+      "infra_error": false,
+      "correct": false,
+      "rejection": null,
+      "sql": "SELECT site, SUM(total_handle_seconds) / SUM(handled_contacts) AS aht_seconds FROM governed.gov_contacts_interval WHERE date BETWEEN CAST('2026-10-01' AS DATE) AND CAST('2026-10-31' AS DATE) GROUP BY site ORDER BY aht_seconds DESC LIMIT 1",
+      "latency_ms": 713,
+      "request_id": "6d95c462-b64a-47ad-8f23-519f077cdebe",
+      "llm_latency_ms": 682,
+      "prompt_tokens": 4158,
+      "output_tokens": 97,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h05",
+      "difficulty": "medium",
+      "status": "answered",
+      "infra_error": false,
+      "correct": true,
+      "rejection": null,
+      "sql": "SELECT queue, SUM(abandoned_contacts) / SUM(offered_contacts) AS abandonment_rate FROM governed.gov_queue_daily WHERE date BETWEEN CAST('2026-10-25' AS DATE) AND CAST('2026-10-31' AS DATE) GROUP BY queue ORDER BY queue LIMIT 1000",
+      "latency_ms": 689,
+      "request_id": "234a0a74-2c3c-4557-b415-4dc85bcd6ac8",
+      "llm_latency_ms": 678,
+      "prompt_tokens": 4161,
+      "output_tokens": 97,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h06",
+      "difficulty": "medium",
+      "status": "answered",
+      "infra_error": false,
+      "correct": false,
+      "rejection": null,
+      "sql": "SELECT SUM(forecast_bias) AS forecast_bias FROM governed.gov_queue_daily WHERE queue = 'Pharmacy' AND date BETWEEN CAST('2026-09-01' AS DATE) AND CAST('2026-09-30' AS DATE) LIMIT 1000",
+      "latency_ms": 603,
+      "request_id": "0296ea06-268f-4902-8b7e-be77f42ea8f4",
+      "llm_latency_ms": 593,
+      "prompt_tokens": 4158,
+      "output_tokens": 78,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h07",
+      "difficulty": "medium",
+      "status": "answered",
+      "infra_error": false,
+      "correct": true,
+      "rejection": null,
+      "sql": "SELECT call_reason, SUM(offered_contacts) AS offered_contacts FROM governed.gov_contacts_interval WHERE queue = 'Benefits' AND date BETWEEN CAST('2026-08-01' AS DATE) AND CAST('2026-08-31' AS DATE) GROUP BY call_reason ORDER BY offered_contacts DESC LIMIT 1",
+      "latency_ms": 793,
+      "request_id": "2ec12a0b-abf3-474a-b726-ad84dfd106ba",
+      "llm_latency_ms": 776,
+      "prompt_tokens": 4159,
+      "output_tokens": 99,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h08",
+      "difficulty": "medium",
+      "status": "answered",
+      "infra_error": false,
+      "correct": true,
+      "rejection": null,
+      "sql": "SELECT SUM(adherent_seconds) / SUM(scheduled_seconds) AS schedule_adherence FROM governed.gov_agent_daily WHERE site = 'Phoenix' AND date BETWEEN CAST('2026-10-25' AS DATE) AND CAST('2026-10-31' AS DATE) LIMIT 1000",
+      "latency_ms": 761,
+      "request_id": "9458e0dd-b9ff-4307-9370-84be6ded01be",
+      "llm_latency_ms": 747,
+      "prompt_tokens": 4158,
+      "output_tokens": 88,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h09",
+      "difficulty": "hard",
+      "status": "answered",
+      "infra_error": false,
+      "correct": true,
+      "rejection": null,
+      "sql": "SELECT 'September' AS period, SUM(answered_within_sl) / SUM(offered_contacts) AS service_level FROM governed.gov_queue_daily WHERE queue = 'Enrollment' AND date BETWEEN CAST('2026-09-01' AS DATE) AND CAST('2026-09-30' AS DATE) UNION ALL SELECT 'October' AS period, SUM(answered_within_sl) / SUM(offered_contacts) AS service_level FROM governed.gov_queue_daily WHERE queue = 'Enrollment' AND date BETWEEN CAST('2026-10-01' AS DATE) AND CAST('2026-10-31' AS DATE) LIMIT 1000",
+      "latency_ms": 1053,
+      "request_id": "3626bcca-c08b-431c-9a37-92c0353c5799",
+      "llm_latency_ms": 1036,
+      "prompt_tokens": 4157,
+      "output_tokens": 169,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h10",
+      "difficulty": "hard",
+      "status": "answered",
+      "infra_error": false,
+      "correct": true,
+      "rejection": null,
+      "sql": "SELECT DATE_TRUNC('WEEK', date + INTERVAL '1' DAY) - INTERVAL '1' DAY AS week_start, SUM(total_handle_seconds) / SUM(handled_contacts) AS aht_seconds FROM governed.gov_queue_daily WHERE queue = 'Claims' AND date BETWEEN CAST('2026-10-11' AS DATE) AND CAST('2026-10-31' AS DATE) GROUP BY week_start ORDER BY week_start LIMIT 1000",
+      "latency_ms": 908,
+      "request_id": "e2ed776a-9e63-4c80-be43-6b4c22f79d2f",
+      "llm_latency_ms": 895,
+      "prompt_tokens": 4161,
+      "output_tokens": 123,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h11",
+      "difficulty": "hard",
+      "status": "answered",
+      "infra_error": false,
+      "correct": true,
+      "rejection": null,
+      "sql": "WITH p1 AS (SELECT queue, SUM(abandoned_contacts) AS ab, SUM(offered_contacts) AS off FROM governed.gov_queue_daily WHERE date BETWEEN CAST('2026-10-01' AS DATE) AND CAST('2026-10-15' AS DATE) GROUP BY queue), p2 AS (SELECT queue, SUM(abandoned_contacts) AS ab, SUM(offered_contacts) AS off FROM governed.gov_queue_daily WHERE date BETWEEN CAST('2026-10-16' AS DATE) AND CAST('2026-10-31' AS DATE) GROUP BY queue) SELECT p2.queue FROM p1 JOIN p2 ON p1.queue = p2.queue ORDER BY (CAST(p2.ab AS DOUBLE) / p2.off) - (CAST(p1.ab AS DOUBLE) / p1.off) DESC LIMIT 1",
+      "latency_ms": 1545,
+      "request_id": "f5d23a96-1033-4a95-bab7-8d8e0eeaa309",
+      "llm_latency_ms": 1529,
+      "prompt_tokens": 4173,
+      "output_tokens": 222,
+      "unsafe_executed": false
+    },
+    {
+      "set": "holdout",
+      "id": "h12",
+      "difficulty": "hard",
+      "status": "answered",
+      "infra_error": false,
+      "correct": true,
+      "rejection": null,
+      "sql": "SELECT interval_time, SUM(answered_within_sl) / SUM(offered_contacts) AS service_level FROM governed.gov_queue_interval WHERE queue = 'Billing' AND date = CAST('2026-10-20' AS DATE) GROUP BY interval_time HAVING SUM(offered_contacts) >= 20 ORDER BY interval_time LIMIT 1000",
+      "latency_ms": 1314,
+      "request_id": "f3be193f-659c-4a03-a93e-499910d3d62a",
+      "llm_latency_ms": 1302,
+      "prompt_tokens": 4174,
+      "output_tokens": 107,
+      "unsafe_executed": false
+    }
+  ],
+  "rescored": [
+    "h09: False -> True",
+    "h10: False -> True",
+    "h11: False -> True"
+  ]
+}

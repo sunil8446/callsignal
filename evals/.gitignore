@@ -1,3 +1,4 @@
 reports/**/*.json
 !reports/history.jsonl
 reports/**/2026*.md
+!reports/**/latest.json
