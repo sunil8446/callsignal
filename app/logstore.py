@@ -79,6 +79,17 @@ class LogStore:
             "by_status": by_status, "rejections_by_code": rejections, "feedback": fb,
         }
 
+    def dashboard(self, days: int = 30) -> dict:
+        from app.dashboard import Dialect, build, local_eval_runs
+
+        def run(sql: str) -> list[dict]:
+            with self.lock:
+                cur = self.con.execute(sql)
+                cols = [c[0] for c in cur.description]
+                return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+        return build(run, Dialect("duckdb", "assistant_logs"), days, local_eval_runs())
+
 
 class BigQueryLogStore:
     """Cloud log store: streaming inserts into <logs>.assistant_logs.
@@ -93,6 +104,7 @@ class BigQueryLogStore:
         self.client = bigquery.Client(project=project, location=location)
         self.logs = f"{project}.{dataset}.assistant_logs"
         self.feedback = f"{project}.{dataset}.assistant_feedback"
+        self.dataset = f"{project}.{dataset}"
 
     def write(self, rec: LogRecord) -> None:
         row = {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in asdict(rec).items()}
@@ -119,3 +131,14 @@ class BigQueryLogStore:
              f"FROM `{self.logs}` WHERE ts >= DATETIME_SUB(CURRENT_DATETIME(), INTERVAL 7 DAY)")
         r = next(iter(self.client.query(q).result()))
         return {"window": "7d", "requests": r.n, "answered": r.answered, "latency_ms": {"p50": r.p50, "p95": r.p95}}
+
+    def dashboard(self, days: int = 30) -> dict:
+        from app.dashboard import Dialect, build, merge_eval_runs
+
+        def run(sql: str) -> list[dict]:
+            return [dict(r.items()) for r in self.client.query(sql).result()]
+
+        evals = run(f"SELECT run_id, model, prompt_version, execution_accuracy, adversarial_handled_correctly, "
+                    f"unsafe_queries_executed FROM `{self.dataset}.eval_runs`")
+        return build(run, Dialect("bigquery", f"`{self.logs}`", f"`{self.feedback}`"), days, merge_eval_runs(evals),
+                     parallel=True)

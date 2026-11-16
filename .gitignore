@@ -8,3 +8,4 @@ dbt/logs/
 logs/
 dbt/.user.yml
 .env
+.DS_Store

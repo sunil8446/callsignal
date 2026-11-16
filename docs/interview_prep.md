@@ -37,7 +37,7 @@ Generator ──► GCS raw ──► BigQuery raw ──► dbt (staging → ma
 User ──► FastAPI (Cloud Run, private) ──► Gemini writes SQL ──► Guardrails ──► BigQuery (read-only)
               ├──► /explain: root-cause engine (deterministic) ──► LLM phrases it (grounding-checked)
               ├──► Weekly agent: scan → explain → draft → HUMAN APPROVAL → send
-              └──► assistant_logs ──► monitoring views ──► Data Studio dashboard
+              └──► assistant_logs ──► monitoring views ──► /dashboard (+ Data Studio)
 Terraform for all infra · GitHub Actions: tests + eval gate → build → Trivy scan → 10% canary → promote / rollback
 ```
 
@@ -163,6 +163,7 @@ Then at execution:
 
 ### 5.8 Monitoring
 - `assistant_logs` holds one row per request: question, generated vs executed SQL, rejection code, latency, tokens, prompt version, feedback.
+- **Dashboard:** `/dashboard` in the app reads the logs live from BigQuery: 7 KPI tiles, requests and latency per day, outcomes, question mix, guardrail rejections, eval-run history (golden / held-out / adversarial / unsafe) and recent requests. Looker Studio uses the same views.
 - Six views: daily latency p50/p95, guardrail rejections by code, tokens/cost, feedback, **question-mix drift (PSI per week; above 0.2 = significant shift)**, and eval accuracy over time.
 - `runbook.md` covers what to do for a latency spike, a rejection spike, stale data, an eval regression or cost overrun.
 
@@ -289,7 +290,7 @@ gcloud run services proxy callsignal-api --region us-central1 --project callsign
 3. In the Explain tab, ask *"Why did Pharmacy AHT rise on 2026-10-06 between 2 and 4 PM?"* The answer is Prior authorization, with a rate effect.
 4. Open `/review`. Show an approved draft, its edit ratio and the approve → send flow.
 5. On GitHub, show Actions (CI + canary deploy) and `evals/reports/` (real reports).
-6. Show the dashboard, once Muse finishes it.
+6. Open `http://localhost:8080/dashboard`, the live monitoring dashboard (KPIs, latency, question mix, eval runs).
 
 **Backup if the network fails:** run it locally with no API key:
 ```bash

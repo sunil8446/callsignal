@@ -24,4 +24,6 @@ expect explain '"status":"explained"' \
   "$(call POST /explain '{"metric":"aht","dates":["2026-10-06"],"filters":{"queue":"Pharmacy"},"window":["14:00","16:00"]}')"
 expect agent '"edit_stats"' "$(call GET /agent/drafts)"
 expect review_page 'Weekly summary review' "$(call GET /review)"
+expect dashboard '"kpis"' "$(call GET '/monitoring/dashboard?days=7')"
+expect dashboard_page 'CallSignal monitoring' "$(call GET /dashboard)"
 echo "smoke test passed: $URL"

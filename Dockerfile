@@ -10,7 +10,8 @@ RUN uv sync --frozen --no-default-groups --no-install-project
 COPY app/ app/
 COPY rootcause/ rootcause/
 COPY agent/ agent/
-COPY evals/__init__.py evals/providers.py evals/run_rootcause_eval.py evals/golden_questions.yml evals/adversarial.yml evals/
+COPY evals/__init__.py evals/providers.py evals/run_rootcause_eval.py evals/golden_questions.yml evals/adversarial.yml evals/pricing.yml evals/
+COPY evals/reports/ evals/reports/
 COPY generator/__init__.py generator/config.py generator/anomaly_manifest.json generator/
 COPY metrics.yml ./
 COPY dbt/models/governed/_governed.yml dbt/models/governed/_governed.yml

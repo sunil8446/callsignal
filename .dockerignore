@@ -5,5 +5,7 @@ dbt/logs
 .git
 **/__pycache__
 .pytest_cache
-evals/reports
+evals/reports/**
+!evals/reports/*/history.jsonl
+!evals/reports/*/latest.json
 .env

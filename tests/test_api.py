@@ -81,6 +81,19 @@ def test_feedback_and_metrics(client):
     assert m["requests"] >= 1 and m["feedback"] == {"up": 1}
 
 
+def test_monitoring_dashboard(client):
+    rid = ask(client, "sl", user="dash").json()["request_id"]
+    client.post("/feedback", json={"request_id": rid, "rating": "up"})
+    d = client.get("/monitoring/dashboard?days=30").json()
+    k = d["kpis"]
+    assert k["requests"] >= 1 and k["answered"] >= 1 and k["p50_ms"] is not None
+    assert d["feedback"].get("up", 0) >= 1 and k["helpful_rate"] is not None
+    assert {"daily", "status", "rejections", "question_mix", "cost", "evals", "recent"} <= set(d)
+    assert d["daily"] and d["recent"][0]["status"]
+    assert client.get("/monitoring/dashboard?days=0").status_code == 422
+    assert "CallSignal monitoring" in client.get("/dashboard").text
+
+
 def test_health(client):
     h = client.get("/health").json()
     assert h["data_complete_through"] == "2026-10-31" and "gov_queue_daily" in h["governed_views"]

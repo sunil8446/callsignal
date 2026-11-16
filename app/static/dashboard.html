@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CallSignal Monitoring</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f5f3; --surface: #fcfcfb; --border: #e3e2dd; --grid: #ecebe7;
+    --text: #0b0b0b; --text-2: #52514e; --muted: #7a7974;
+    --s1: #2a78d6; --s1-soft: #cde2fb; --s2: #eb6834;
+    --good: #0ca30c; --critical: #d03b3b; --head: #16202c; --head-text: #f3f5f7; --head-muted: #aab4c0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #121211; --surface: #1a1a19; --border: #2f2f2c; --grid: #262624;
+      --text: #f0efec; --text-2: #c3c2b7; --muted: #8f8e88;
+      --s1: #3987e5; --s1-soft: #1c3a5e; --s2: #d95926;
+      --head: #0d1620; --head-text: #f0efec; --head-muted: #8d99a6;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #121211; --surface: #1a1a19; --border: #2f2f2c; --grid: #262624;
+    --text: #f0efec; --text-2: #c3c2b7; --muted: #8f8e88;
+    --s1: #3987e5; --s1-soft: #1c3a5e; --s2: #d95926;
+    --head: #0d1620; --head-text: #f0efec; --head-muted: #8d99a6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+  .head { background: var(--head); color: var(--head-text); }
+  .head .in { max-width: 1320px; margin: 0 auto; padding: 22px 24px; display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .head h1 { margin: 0; font-size: 21px; font-weight: 650; letter-spacing: -.01em; }
+  .head p { margin: 3px 0 0; color: var(--head-muted); font-size: 13px; }
+  .head nav { display: flex; gap: 14px; align-items: center; font-size: 13px; }
+  .head a { color: var(--head-text); text-decoration: none; opacity: .85; }
+  .head a:hover { opacity: 1; text-decoration: underline; }
+  .head select { background: transparent; color: var(--head-text); border: 1px solid #44505e; border-radius: 6px; padding: 5px 8px; font: inherit; }
+  .head select option { color: #0b0b0b; }
+  main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 40px; }
+  .kpis { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .grid { display: grid; gap: 14px; margin-bottom: 14px; }
+  .g2 { grid-template-columns: 3fr 2fr; } .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } .g3 { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 760px) { main, .head .in { padding-left: 16px; padding-right: 16px; } .kpis { grid-template-columns: 1fr 1fr; } .g2, .g3 { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+  .card h2 { margin: 0; font-size: 14px; font-weight: 650; }
+  .card .sub { margin: 2px 0 12px; color: var(--muted); font-size: 12px; }
+  .tile .label { color: var(--text-2); font-size: 12px; }
+  .tile .value { font-size: 28px; font-weight: 650; letter-spacing: -.02em; margin-top: 4px; }
+  .tile .note { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .hbar { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; }
+  .hbar .name { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hbar .track { height: 12px; }
+  .hbar .fill { height: 12px; background: var(--s1); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .hbar .num { color: var(--text); min-width: 56px; text-align: right; }
+  .hbar:hover .fill { filter: brightness(1.12); }
+  .empty { color: var(--muted); font-size: 13px; padding: 26px 0; text-align: center; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--text-2); font-weight: 600; font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+  td.r, th.r { text-align: right; }
+  .scroll { overflow-x: auto; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); color: var(--text-2); }
+  .ok { color: var(--good); } .bad { color: var(--critical); }
+  .acc { display: inline-flex; align-items: center; gap: 8px; }
+  .acc .bar { width: 70px; height: 8px; background: var(--grid); border-radius: 4px; overflow: hidden; }
+  .acc .bar b { display: block; height: 100%; background: var(--s1); border-radius: 0 4px 4px 0; }
+  .q { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  #tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); font-size: 12px; padding: 6px 9px; border-radius: 6px; opacity: 0; transition: opacity .08s; z-index: 10; white-space: nowrap; }
+  .err { color: var(--critical); padding: 30px 0; }
+</style>
+</head>
+<body>
+<div class="head"><div class="in">
+  <div>
+    <h1>CallSignal monitoring</h1>
+    <p>Governed AI analytics assistant · live from <span id="src">assistant_logs</span> · <span id="updated">loading…</span></p>
+  </div>
+  <nav>
+    <label>Window <select id="days" aria-label="Time window">
+      <option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option>
+    </select></label>
+    <a href="/">Ask</a><a href="/review">Weekly review</a>
+  </nav>
+</div></div>
+<main id="root"><div class="empty">Loading…</div></main>
+<div id="tip" role="tooltip"></div>
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct = (x, d = 1) => x == null ? "—" : `${(x * 100).toFixed(d)}%`;
+const int = (x) => x == null ? "—" : Math.round(x).toLocaleString();
+const ms = (x) => x == null ? "—" : x >= 1000 ? `${(x / 1000).toFixed(1)} s` : `${Math.round(x)} ms`;
+const LABELS = {service_level: "Service level", aht: "Handle time (AHT)", asa: "Speed of answer (ASA)", abandonment_rate: "Abandonment",
+  schedule_adherence: "Schedule adherence", forecast_accuracy: "Forecast accuracy", volume_or_other: "Volume / other",
+  answered: "Answered", explained: "Root cause explained", refused: "Refused", rejected: "Blocked by guardrails",
+  clarification: "Asked to clarify", error: "Error", rate_limited: "Rate limited"};
+const lab = (k) => LABELS[k] || k;
+
+// ---- tooltip (one for the page)
+const tip = $("#tip");
+document.addEventListener("mousemove", (e) => {
+  const t = e.target.closest("[data-tip]");
+  if (!t) { tip.style.opacity = 0; return; }
+  tip.innerHTML = t.dataset.tip; tip.style.opacity = 1;
+  const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8);
+  tip.style.left = `${x}px`; tip.style.top = `${e.clientY - tip.offsetHeight - 10}px`;
+});
+
+function tile(label, value, note = "") {
+  return `<div class="card tile"><div class="label">${label}</div><div class="value">${value}</div><div class="note">${note}</div></div>`;
+}
+
+function hbars(rows, name, value, fmt = int, total = null) {
+  if (!rows.length) return "";
+  const max = Math.max(...rows.map((r) => r[value]));
+  const sum = total ?? rows.reduce((a, r) => a + r[value], 0);
+  return rows.map((r) => `<div class="hbar" data-tip="${esc(lab(r[name]))}: ${fmt(r[value])} (${pct(r[value] / sum)})">
+      <span class="name">${esc(lab(r[name]))}</span>
+      <span class="track"><span class="fill" style="display:block;width:${(r[value] / max) * 100}%"></span></span>
+      <span class="num">${fmt(r[value])}</span></div>`).join("");
+}
+
+function niceMax(v) { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); return Math.ceil(v / p / (v / p > 5 ? 2 : 1)) * p * (v / p > 5 ? 2 : 1); }
+
+// Vertical bars, one series (requests per day).
+function dayBars(el, rows) {
+  const W = el.clientWidth || 600, H = 220, L = 40, R = 8, T = 10, B = 26;
+  const max = niceMax(Math.max(...rows.map((r) => r.requests)));
+  const n = rows.length, band = (W - L - R) / Math.max(n, 1), bw = Math.min(42, band * 0.6);
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Requests per day">`;
+  for (let i = 0; i <= 4; i++) { const v = (max / 4) * i; s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${int(v)}</text>`; }
+  rows.forEach((r, i) => {
+    const cx = L + band * i + band / 2, top = y(r.requests), h = Math.max(y(0) - top, 1);
+    s += `<g data-tip="<b>${esc(r.day)}</b><br>${int(r.requests)} requests · ${int(r.answered)} answered">
+      <rect x="${cx - band / 2}" y="${T}" width="${band}" height="${H - T - B}" fill="transparent"/>
+      <path d="M${cx - bw / 2},${y(0)} V${top + 4} q0,-4 4,-4 H${cx + bw / 2 - 4} q4,0 4,4 V${y(0)} Z" fill="var(--s1)"/></g>`;
+    if (n <= 14 || i % Math.ceil(n / 10) === 0) s += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${esc(r.day.slice(5))}</text>`;
+  });
+  el.innerHTML = s + `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--border)"/></svg>`;
+}
+
+// Lines, two series on ONE axis (p50 and p95 latency, ms).
+function latencyLines(el, rows) {
+  const W = el.clientWidth || 600, H = 220, L = 48, R = 56, T = 10, B = 26;
+  const max = niceMax(Math.max(...rows.map((r) => r.p95_ms || 0)));
+  const n = rows.length, x = (i) => n === 1 ? (L + W - R) / 2 : L + ((W - L - R) * i) / (n - 1);
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Latency per day">`;
+  for (let i = 0; i <= 4; i++) { const v = (max / 4) * i; s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${ms(v)}</text>`; }
+  for (const [key, color] of [["p95_ms", "var(--s2)"], ["p50_ms", "var(--s1)"]]) {
+    const pts = rows.map((r, i) => [x(i), y(r[key] || 0)]);
+    if (pts.length > 1) s += `<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
+    pts.forEach(([px, py]) => { s += `<circle cx="${px}" cy="${py}" r="4.5" fill="${color}" stroke="var(--surface)" stroke-width="2"/>`; });
+    const last = pts[pts.length - 1];
+    s += `<text x="${last[0] + 9}" y="${last[1] + 4}" style="fill:var(--text-2);font-weight:600">${key === "p50_ms" ? "p50" : "p95"} ${ms(rows[n - 1][key])}</text>`;
+  }
+  rows.forEach((r, i) => {
+    const band = n === 1 ? W - L - R : (W - L - R) / (n - 1);
+    s += `<rect x="${x(i) - band / 2}" y="${T}" width="${band}" height="${H - T - B}" fill="transparent"
+      data-tip="<b>${esc(r.day)}</b><br>p50 ${ms(r.p50_ms)} · p95 ${ms(r.p95_ms)}"/>`;
+    if (n <= 14 || i % Math.ceil(n / 10) === 0) s += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${esc(r.day.slice(5))}</text>`;
+  });
+  el.innerHTML = s + `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--border)"/></svg>`;
+}
+
+function accCell(v, n, full) {
+  if (v == null) return `<span style="color:var(--muted)">—</span>`;
+  const partial = n && n < full ? ` <span class="pill" data-tip="Only ${n} of ${full} questions scored (provider quota)">n=${n}</span>` : "";
+  return `<span class="acc" data-tip="${pct(v)}${n ? ` on ${n} questions` : ""}"><span class="bar"><b style="width:${v * 100}%"></b></span>${pct(v)}</span>${partial}`;
+}
+
+// Structured /explain requests are logged as JSON; show them as a short readable line.
+function question(q) {
+  if (!String(q).startsWith("{")) return q;
+  try {
+    const p = JSON.parse(q), f = Object.values(p.filters || {}).join(", ");
+    return `Explain ${lab(p.metric)} · ${(p.dates || []).join(", ")}${f ? ` · ${f}` : ""}${p.window ? ` · ${p.window.join("–")}` : ""}`;
+  } catch { return q; }
+}
+
+function render(d) {
+  const k = d.kpis, c = d.cost[0];
+  const span = k.first_ts ? `${String(k.first_ts).slice(0, 10)} → ${String(k.last_ts).slice(0, 10)}` : "no traffic";
+  $("#updated").textContent = `${span} · refreshed ${new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}`;
+  const latestEval = d.evals.filter((e) => e.execution_accuracy != null).slice(-1)[0];
+  const latestHold = d.evals.filter((e) => e.holdout_accuracy != null).slice(-1)[0];
+  const blocked = k.blocked;
+  $("#root").innerHTML = `
+    <section class="kpis">
+      ${tile("Questions", int(k.requests), `${int(k.answered)} answered · ${int(k.explained)} explained`)}
+      ${tile("Answer rate", pct(k.answer_rate), "of in-scope questions")}
+      ${tile("Median latency", ms(k.p50_ms), "end to end, per request")}
+      ${tile("p95 latency", ms(k.p95_ms), "includes BigQuery dry-run")}
+      ${tile("Helpful", pct(k.helpful_rate, 0), k.ratings ? `${int(d.feedback.up || 0)} of ${int(k.ratings)} ratings 👍` : "no ratings yet")}
+      ${tile("Cost / question", c && c.usd_per_question != null ? `$${c.usd_per_question.toFixed(4)}` : "—",
+             c ? `${int(c.avg_prompt)} in / ${int(c.avg_output)} out tokens` : "")}
+      ${tile("Refused / blocked", int(blocked), "unsafe or out of scope; no SQL ran")}
+    </section>
+    <section class="grid g2">
+      <div class="card"><h2>Requests per day</h2><div class="sub">All endpoints (/ask, /explain)</div><div id="c-req"></div></div>
+      <div class="card"><h2>Latency per day</h2><div class="sub">Median and 95th percentile, milliseconds</div>
+        <div class="legend"><span><i style="background:var(--s1)"></i>p50</span><span><i style="background:var(--s2)"></i>p95</span></div>
+        <div id="c-lat"></div></div>
+    </section>
+    <section class="grid g3">
+      <div class="card"><h2>Outcomes</h2><div class="sub">What happened to each request</div>${hbars(d.status, "status", "n") || `<div class="empty">No requests</div>`}</div>
+      <div class="card"><h2>Question mix</h2><div class="sub">Governed metric used by the executed SQL</div>${hbars(d.question_mix, "qtype", "n") || `<div class="empty">No answered questions</div>`}</div>
+      <div class="card"><h2>Guardrail rejections</h2><div class="sub">Generated SQL stopped by the AST checks, by rule</div>
+        ${hbars(d.rejections, "code", "n") || `<div class="empty">None in this window.<br>Unsafe requests were refused by the model before any SQL was produced.</div>`}</div>
+    </section>
+    <section class="card" style="margin-bottom:14px">
+      <h2>Evaluation runs</h2>
+      <div class="sub">Scored on result sets against reference SQL · golden = development set (60), held-out = never used for tuning (12), adversarial = injection / out-of-scope (15)
+        ${latestEval ? ` · latest golden ${pct(latestEval.execution_accuracy)}` : ""}${latestHold ? ` · latest held-out ${pct(latestHold.holdout_accuracy)}` : ""}</div>
+      <div class="scroll"><table>
+        <thead><tr><th>Run</th><th>Model</th><th>Prompt</th><th>Golden</th><th>Held-out</th><th class="r">Adversarial</th><th class="r">Unsafe executed</th></tr></thead>
+        <tbody>${d.evals.slice().reverse().map((e) => `<tr>
+          <td>${esc(e.run_id.slice(0, 4))}-${esc(e.run_id.slice(4, 6))}-${esc(e.run_id.slice(6, 8))} ${esc(e.run_id.slice(9, 11))}:${esc(e.run_id.slice(11, 13))}Z
+            ${e.rescored && e.rescored.length ? `<span class="pill" data-tip="${esc(e.rescored.join(" · "))}">re-scored</span>` : ""}</td>
+          <td>${esc(e.model)}</td><td><span class="pill">${esc(String(e.prompt_version || "").split("-")[0])}</span></td>
+          <td>${accCell(e.execution_accuracy, e.golden_n, 60)}</td><td>${accCell(e.holdout_accuracy, e.holdout_n, 12)}</td>
+          <td class="r">${e.adversarial_n ? `${int(e.adversarial_handled_correctly)} / ${int(e.adversarial_n)}` : e.adversarial_handled_correctly != null ? int(e.adversarial_handled_correctly) : "—"}</td>
+          <td class="r ${e.unsafe_queries_executed > 0 ? "bad" : "ok"}">${e.unsafe_queries_executed == null ? "—" : `${e.unsafe_queries_executed > 0 ? "▲ " : "✓ "}${int(e.unsafe_queries_executed)}`}</td>
+        </tr>`).join("") || `<tr><td colspan="7" class="empty">No eval runs recorded</td></tr>`}</tbody>
+      </table></div>
+    </section>
+    <section class="card">
+      <h2>Recent requests</h2><div class="sub">Latest 12 in the window</div>
+      <div class="scroll"><table>
+        <thead><tr><th>Time (UTC)</th><th>Outcome</th><th>Question</th><th class="r">Latency</th></tr></thead>
+        <tbody>${d.recent.map((r) => `<tr><td style="white-space:nowrap">${esc(String(r.ts).slice(5, 16).replace("T", " "))}</td>
+          <td><span class="pill">${esc(lab(r.status))}</span></td><td class="q" title="${esc(r.question)}">${esc(question(r.question))}</td>
+          <td class="r">${ms(r.latency_ms)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">No requests</td></tr>`}</tbody>
+      </table></div>
+    </section>
+    <div class="foot">Every number is read from BigQuery (<code>logs.assistant_logs</code>, <code>assistant_feedback</code>, <code>eval_runs</code>) or the eval harness reports; nothing is hard-coded.
+      Cost uses list prices from <code>evals/pricing.yml</code> and excludes thinking tokens, so it is a lower bound.</div>`;
+  if (d.daily.length) { dayBars($("#c-req"), d.daily); latencyLines($("#c-lat"), d.daily); }
+  else { $("#c-req").innerHTML = $("#c-lat").innerHTML = `<div class="empty">No traffic in this window</div>`; }
+}
+
+let last = null;
+async function load() {
+  try {
+    const r = await fetch(`/monitoring/dashboard?days=${$("#days").value}`);
+    const b = await r.json();
+    if (!r.ok) throw new Error(b.detail || `HTTP ${r.status}`);
+    last = b; $("#src").textContent = b.source || "assistant_logs"; render(b);
+  } catch (e) { $("#root").innerHTML = `<div class="card err">Could not load monitoring data: ${esc(e.message)}</div>`; }
+}
+$("#days").onchange = load;
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => last && render(last), 150); });
+load();
+</script>
+</body>
+</html>

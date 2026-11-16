@@ -59,6 +59,7 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Golden + adversarial sets | ✅ 60 golden questions (19 easy / 26 medium / 15 hard) with reference SQL; 15 adversarial |
 | dbt project (DuckDB locally) | ✅ staging → marts → 5 governed views; 39 data tests incl. reconciliation |
 | Daily pipeline | ✅ Cloud Run Job + Cloud Scheduler (`pipeline/daily.py`, free tier) backfilled 90 days; schedule paused. Composer-compatible Airflow DAG also provided: ✅ loads in Airflow 2.10.5 (no import errors, 13 tasks, templates render); sensors, idempotent partition loads, volume + freshness checks. Not yet run on Composer |
+| Monitoring dashboard | ✅ `/dashboard` in the app: KPIs (questions, answer rate, p50/p95 latency, helpful %, cost per question, refusals), requests and latency per day, outcomes, question mix, guardrail rejections, eval runs, recent requests; read live from BigQuery (`/monitoring/dashboard` JSON) |
 | Monitoring + runbook | ✅ BigQuery views for Looker Studio (latency, rejections, cost, feedback, PSI drift, eval accuracy) + local report; [runbook.md](runbook.md) |
 | FastAPI + guardrails | ✅ `/ask`, `/feedback`, `/health`, `/metrics`; 6-layer SQL guardrail; 34-case injection corpus; request logging. Gemini path not yet run against the live API |
 | Eval harness + gate | ✅ result-set scorer, quota-aware runner, held-out set, regression gate with a measured baseline |
@@ -86,7 +87,7 @@ uv run python -m evals.run_eval --provider gemini --model gemini-3.5-flash-lite 
 
 # The deployed service is private; open it through an authenticated local proxy:
 #   gcloud run services proxy callsignal-api --region us-central1 --project callsignal-261115-sc --port 8080
-#   then http://localhost:8080/ (chat) and http://localhost:8080/review (weekly drafts)
+#   then http://localhost:8080/ (chat), /review (weekly drafts), /dashboard (monitoring)
 
 # API + chat UI at http://localhost:8765 (offline demo: replays reference answers for the
 # example/golden/adversarial/anomaly questions; not a model)
@@ -206,5 +207,5 @@ By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). M
 
 ### Not measured yet
 
-- Looker Studio dashboard: the `logs.v_*` views are live in BigQuery; the dashboard itself is not built yet
+- Looker Studio dashboard: the `logs.v_*` views are live in BigQuery; the Looker Studio version is not finished. A built-in web dashboard at `/dashboard` reads the same logs live
 - gemini-3.5-flash on the full sets (needs a paid tier or several days of free quota)

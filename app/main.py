@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
@@ -161,6 +161,17 @@ def create_app(assistant: Assistant | None = None) -> FastAPI:
     @app.get("/metrics")
     def metrics():
         return state["assistant"].logs.summary()
+
+    @app.get("/monitoring/dashboard")
+    def monitoring_dashboard(days: int = Query(30, ge=1, le=365)):
+        a: Assistant = state["assistant"]
+        body = a.logs.dashboard(days)
+        body["source"] = ("BigQuery logs" if a.settings.warehouse_kind == "bigquery" else "local DuckDB logs")
+        return body
+
+    @app.get("/dashboard", include_in_schema=False)
+    def dashboard_page():
+        return FileResponse(Path(__file__).with_name("static") / "dashboard.html")
 
     return app
 
