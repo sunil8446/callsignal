@@ -204,6 +204,16 @@ By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). M
 - **Warehouse parity: all 72 golden + held-out reference queries return identical results on DuckDB and BigQuery**, after fixing two dialect gaps found this way (`dayofweek` numbering, `HAVING` alias resolution) and one pipeline gap (the last day's late arrivals)
 - Deploy workflow: build → Trivy scan → push → 10% canary → smoke test → promoted to 100%; the API is private (unauthenticated requests get 403). A failed smoke test rolled traffic back automatically
 - Cost so far: $0.00 billed (trial credits; budget alert at $5)
+- **Torn down on 2026-11-16** (`terraform destroy`, 61 resources) after the demo. Only the Terraform state bucket remains. The deploy workflow is disabled while there's nothing to deploy to.
+
+To bring it back:
+
+```bash
+cd terraform && terraform init -backend-config="bucket=callsignal-261115-sc-callsignal-tfstate" && terraform apply
+gh workflow enable deploy && gh workflow run backfill   # then re-add the Gemini key version to Secret Manager
+```
+
+To tear it down again: `terraform apply -var allow_destroy=true`, then `terraform destroy -var allow_destroy=true`.
 
 ### Not measured yet
 

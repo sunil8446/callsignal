@@ -29,6 +29,7 @@ resource "google_storage_bucket" "raw" {
   location                    = var.bq_location
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
+  force_destroy               = var.allow_destroy
   lifecycle_rule {
     condition { age = 120 }
     action { type = "Delete" }
@@ -40,7 +41,7 @@ resource "google_bigquery_dataset" "ds" {
   dataset_id                  = each.key
   description                 = each.value
   location                    = var.bq_location
-  delete_contents_on_destroy  = each.key == "ci"
+  delete_contents_on_destroy  = var.allow_destroy || each.key == "ci"
   default_table_expiration_ms = each.key == "ci" ? 3 * 24 * 3600 * 1000 : null
   depends_on                  = [google_project_service.apis]
 }
@@ -62,7 +63,7 @@ resource "google_bigquery_dataset_access" "governed_authorized_on_marts" {
 resource "google_bigquery_table" "assistant_logs" {
   dataset_id          = google_bigquery_dataset.ds["logs"].dataset_id
   table_id            = "assistant_logs"
-  deletion_protection = true
+  deletion_protection = !var.allow_destroy
   time_partitioning {
     type  = "DAY"
     field = "ts"
@@ -73,7 +74,7 @@ resource "google_bigquery_table" "assistant_logs" {
 resource "google_bigquery_table" "assistant_feedback" {
   dataset_id          = google_bigquery_dataset.ds["logs"].dataset_id
   table_id            = "assistant_feedback"
-  deletion_protection = true
+  deletion_protection = !var.allow_destroy
   schema = jsonencode([
     { name = "request_id", type = "STRING", mode = "REQUIRED" },
     { name = "ts", type = "DATETIME", mode = "REQUIRED" },
@@ -318,7 +319,7 @@ data "google_project" "this" {}
 resource "google_bigquery_table" "eval_runs" {
   dataset_id          = google_bigquery_dataset.ds["logs"].dataset_id
   table_id            = "eval_runs"
-  deletion_protection = true
+  deletion_protection = !var.allow_destroy
   schema = jsonencode([
     { name = "run_id", type = "STRING", mode = "REQUIRED" },
     { name = "provider", type = "STRING", mode = "NULLABLE" },
@@ -427,7 +428,7 @@ resource "google_bigquery_dataset_iam_member" "pipeline_ci_dataset" {
 resource "google_bigquery_table" "agent_drafts" {
   dataset_id          = google_bigquery_dataset.ds["logs"].dataset_id
   table_id            = "agent_drafts"
-  deletion_protection = true
+  deletion_protection = !var.allow_destroy
   schema = jsonencode([
     { name = "draft_id", type = "STRING", mode = "REQUIRED" },
     { name = "week_start", type = "STRING", mode = "REQUIRED" },
@@ -441,7 +442,7 @@ resource "google_bigquery_table" "agent_drafts" {
 resource "google_bigquery_table" "agent_reviews" {
   dataset_id          = google_bigquery_dataset.ds["logs"].dataset_id
   table_id            = "agent_reviews"
-  deletion_protection = true
+  deletion_protection = !var.allow_destroy
   schema = jsonencode([
     { name = "draft_id", type = "STRING", mode = "REQUIRED" },
     { name = "reviewed_at", type = "STRING", mode = "REQUIRED" },
@@ -455,7 +456,7 @@ resource "google_bigquery_table" "agent_reviews" {
 resource "google_bigquery_table" "agent_sends" {
   dataset_id          = google_bigquery_dataset.ds["logs"].dataset_id
   table_id            = "agent_sends"
-  deletion_protection = true
+  deletion_protection = !var.allow_destroy
   schema = jsonencode([
     { name = "draft_id", type = "STRING", mode = "REQUIRED" },
     { name = "sent_at", type = "STRING", mode = "REQUIRED" },

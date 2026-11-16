@@ -59,3 +59,9 @@ variable "allow_unauthenticated" {
   default     = false
   description = "Expose the API publicly. Keep false unless the demo needs it."
 }
+
+variable "allow_destroy" {
+  description = "Teardown switch: lifts table deletion protection and lets datasets/buckets be destroyed with their contents. Apply with true, then terraform destroy -var allow_destroy=true."
+  type        = bool
+  default     = false
+}
