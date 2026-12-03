@@ -4,6 +4,10 @@
 
 Ask a contact-center question in plain English ("What was service level for Pharmacy last Tuesday?") and get a correct, governed answer, plus a root-cause breakdown when a metric moves, with every answer measured against a ground-truth evaluation set.
 
+> **All data is synthetic.** No real customers, agents or company data. The generator ([`generator/`](generator/)) creates 90 days of contact-center activity and plants four known anomalies.
+
+**Headline result: 100% execution accuracy on a 12-question held-out set** (gemini-3.5-flash-lite, prompt v2; written before v2 and never used to tune it). n = 12 is small, so treat it as "no misses seen" rather than a precise rate. On the 60-question golden set, which guided the prompt changes, accuracy is 98.3% (dev-set number). Adversarial: 15 of 15 handled, 0 unsafe queries executed. Details in [Results](#results); caveats in [Limitations](#limitations).
+
 ## The problem
 
 Natural-language analytics assistants fail in three predictable ways:
@@ -59,17 +63,17 @@ GitHub Actions: tests + dbt tests + golden-set eval gate → build → scan → 
 | Golden + adversarial sets | ✅ 60 golden questions (19 easy / 26 medium / 15 hard) with reference SQL; 15 adversarial |
 | dbt project (DuckDB locally) | ✅ staging → marts → 5 governed views; 39 data tests incl. reconciliation |
 | Daily pipeline | ✅ Cloud Run Job + Cloud Scheduler (`pipeline/daily.py`, free tier) backfilled 90 days; schedule paused. Composer-compatible Airflow DAG also provided: ✅ loads in Airflow 2.10.5 (no import errors, 13 tasks, templates render); sensors, idempotent partition loads, volume + freshness checks. Not yet run on Composer |
-| Monitoring dashboard | ✅ `/dashboard` in the app: KPIs (questions, answer rate, p50/p95 latency, helpful %, cost per question, refusals), requests and latency per day, outcomes, question mix, guardrail rejections, eval runs, recent requests; read live from BigQuery (`/monitoring/dashboard` JSON) |
+| Monitoring dashboard | 🟡 in progress. Built-in `/dashboard` in the app is done: KPIs (questions, answer rate, p50/p95 latency, helpful %, cost per question, refusals), requests and latency per day, outcomes, question mix, guardrail rejections, eval runs, recent requests (`/monitoring/dashboard` JSON, DuckDB or BigQuery). Looker Studio version not built yet |
 | Monitoring + runbook | ✅ BigQuery views for Looker Studio (latency, rejections, cost, feedback, PSI drift, eval accuracy) + local report; [runbook.md](runbook.md) |
-| FastAPI + guardrails | ✅ `/ask`, `/feedback`, `/health`, `/metrics`; 6-layer SQL guardrail; 34-case injection corpus; request logging. Gemini path not yet run against the live API |
+| FastAPI + guardrails | ✅ `/ask`, `/feedback`, `/health`, `/metrics`; 6-layer SQL guardrail; 34-case injection corpus; request logging |
 | Eval harness + gate | ✅ result-set scorer, quota-aware runner, held-out set, regression gate with a measured baseline |
 | Root-cause engine + `/explain` | ✅ exact mix/rate decomposition, calendar facts, grounded LLM summaries; planted driver ranked #1 for 4 of 4 anomalies (structured requests) |
 | Chat UI | ✅ served at `/` (Ask + Explain tabs, SQL/definition disclosure, feedback) |
 | Docker image | ✅ builds locally (729 MB); runtime deps only |
-| BigQuery executor + log store | ✅ running on Cloud Run: dry-run byte cap, `maximum_bytes_billed`, sqlglot DuckDB→BigQuery transpile with parity verified on 72 queries |
+| BigQuery executor + log store | ✅ ran on Cloud Run (now torn down): dry-run byte cap, `maximum_bytes_billed`, sqlglot DuckDB→BigQuery transpile with parity verified on 72 queries |
 | Weekly summary agent (Phase 6) | ✅ scan → explain → draft → **human approval** → send, with a review page at `/review` (edit, approve/reject, send; edit ratio tracked in BigQuery); 4 of 4 planted anomalies surfaced with their true driver; a draft takes ~26 s on BigQuery |
-| Terraform | ✅ applied to `callsignal-261115-sc`: single-region (`us-central1`, free tier) datasets and bucket, authorized views, 3 least-privilege SAs, WIF, Artifact Registry (keeps 2 images), Secret Manager, Cloud Run API + pipeline job + Scheduler, $5 budget |
-| GitHub Actions | ✅ CI (lint, data, dbt, tests, offline evals, terraform validate/plan) + PR eval gate + canary deploy with auto-rollback, running against GCP via Workload Identity Federation |
+| Terraform | ✅ applied and later destroyed (cloud is off; see below): single-region (`us-central1`, free tier) datasets and bucket, authorized views, 3 least-privilege SAs, WIF, Artifact Registry (keeps 2 images), Secret Manager, Cloud Run API + pipeline job + Scheduler, $5 budget |
+| GitHub Actions | ✅ CI (lint, data, dbt, tests, offline evals, terraform validate/plan) + PR eval gate + canary deploy with auto-rollback via Workload Identity Federation (deploy workflow disabled while the cloud is torn down) |
 
 ## Quick start (local)
 
@@ -85,8 +89,8 @@ uv run pytest
 uv run python -m evals.run_eval --provider oracle
 uv run python -m evals.run_eval --provider gemini --model gemini-3.5-flash-lite --pause 2
 
-# The deployed service is private; open it through an authenticated local proxy:
-#   gcloud run services proxy callsignal-api --region us-central1 --project callsignal-261115-sc --port 8080
+# When deployed, the service is private; open it through an authenticated local proxy:
+#   gcloud run services proxy callsignal-api --region us-central1 --project <your-project-id> --port 8080
 #   then http://localhost:8080/ (chat), /review (weekly drafts), /dashboard (monitoring)
 
 # API + chat UI at http://localhost:8765 (offline demo: replays reference answers for the
@@ -195,9 +199,9 @@ By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). M
 ### Pipeline and tests
 
 - dbt: 14 models, **39 data tests** passing, incl. 3 reconciliation tests
-- 190 pytest tests passing locally and in GitHub Actions; guardrails block 34 of 34 malicious-SQL cases
+- 191 pytest tests passing locally and in GitHub Actions; guardrails block 34 of 34 malicious-SQL cases
 
-### Google Cloud deployment (free trial, project `callsignal-261115-sc`)
+### Google Cloud deployment (free trial)
 
 - Terraform applied: 58 resources in `us-central1`; `terraform plan` is clean afterwards
 - Daily pipeline as a Cloud Run Job backfilled 90 days into BigQuery; `dbt build` on BigQuery: **53/53** passing
@@ -209,7 +213,7 @@ By difficulty (v2, golden): easy 100% (19), medium 96.2% (26), hard 100% (15). M
 To bring it back:
 
 ```bash
-cd terraform && terraform init -backend-config="bucket=callsignal-261115-sc-callsignal-tfstate" && terraform apply
+cd terraform && terraform init -backend-config="bucket=<your-project-id>-callsignal-tfstate" && terraform apply
 gh workflow enable deploy && gh workflow run backfill   # then re-add the Gemini key version to Secret Manager
 ```
 
@@ -217,5 +221,17 @@ To tear it down again: `terraform apply -var allow_destroy=true`, then `terrafor
 
 ### Not measured yet
 
-- Looker Studio dashboard: the `logs.v_*` views are live in BigQuery; the Looker Studio version is not finished. A built-in web dashboard at `/dashboard` reads the same logs live
+- Looker Studio dashboard: in progress. The `logs.v_*` view definitions are in [`monitoring/bigquery_views.sql`](monitoring/bigquery_views.sql); the built-in `/dashboard` reads the same logs
 - gemini-3.5-flash on the full sets (needs a paid tier or several days of free quota)
+
+## Limitations
+
+- **Synthetic data only.** The data, anomalies and question sets were all written for this project, so real contact-center data will be messier (missing intervals, renamed queues, overlapping causes).
+- **Small evaluation sets.** Held-out n = 12, golden n = 60 (used as a dev set), adversarial n = 15. One miss moves the held-out score by 8 points.
+- **Root-cause and agent thresholds were tuned on the same data** they are scored on, so the 4 of 4 results are optimistic. Only four anomalies are planted, each with a single dominant driver.
+- **Human review is n = 1 draft per round**, with the project owner as the only reviewer.
+- **Cost is a lower bound**: thinking tokens were not logged for the reported runs, and all real spend was on free tiers.
+- **gemini-3.5-flash was only partly evaluated** (21 golden questions) because of free-tier quota.
+- **Cloud deployment is currently torn down**; the numbers above were measured while it ran (2026-11-15/16).
+- **Airflow DAG** loads and renders in Airflow 2.10.5 but was not run on Composer.
+

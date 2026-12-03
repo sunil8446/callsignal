@@ -9,3 +9,4 @@ logs/
 dbt/.user.yml
 .env
 .DS_Store
+docs/interview_prep.md

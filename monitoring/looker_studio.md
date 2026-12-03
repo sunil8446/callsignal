@@ -1,13 +1,13 @@
 # Building the CallSignal monitoring dashboard in Looker Studio
 
 About 10 minutes. Everything reads the `logs.v_*` views in BigQuery project
-`callsignal-261115-sc` (created from `monitoring/bigquery_views.sql`). Looker Studio is free.
+`<your-project-id>` (created from `monitoring/bigquery_views.sql`). Looker Studio is free.
 
 ## 1. Create the report and connect the first view
 
 1. Open https://lookerstudio.google.com signed in as the account that owns the GCP project.
 2. **Create → Report**. If asked, accept the Looker Studio terms (your decision).
-3. In **Add data to report**, pick **BigQuery** → **My Projects** → `callsignal-261115-sc` → dataset `logs` → table `v_daily_latency` → **Add** → **Add to report**.
+3. In **Add data to report**, pick **BigQuery** → **My Projects** → `<your-project-id>` → dataset `logs` → table `v_daily_latency` → **Add** → **Add to report**.
 4. Rename the report (top left) to **CallSignal monitoring**.
 
 ## 2. Add the other views as data sources
